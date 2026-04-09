@@ -1,93 +1,194 @@
-# NSS
+# Monitorování serverovny
+ - 3 typy senzorů — teplota, vlhkost, ping
 
+ - bash skript každou sekundu posílá náhodná data
+pokud hodnota překročí limit → vytvoří se alert, zaloguje se, odešle email
 
+ - admin přes Postman: přidat/odebrat senzor, nastavit limit
+ - user přes Postman: zobrazit aktivní alerty a data senzorů
 
-## Getting started
+ - Architektura:
+request → Nginx (:80, round-robin) → API Gateway (2 instance, Basic Auth) → Mikroslužby (popripade komunikace pomoci Kafka)
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+ - 4 mikrosluzby
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+## Normal data flow:
+```text
+1. Bash skript
+   └─► POST /api/ingest/data {"sensorId":"A3", "type":"temp", "value": 22.5}
 
-## Add your files
+2. API Gateway (:8080)
+   └─► vidí /api/ingest/** → přeposílá do Ingestion Service
 
-* [Create](https://docs.gitlab.com/user/project/repository/web_editor/#create-a-file) or [upload](https://docs.gitlab.com/user/project/repository/web_editor/#upload-a-file) files
-* [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
+3. Ingestion Service (:8082)
+   ├─ ValidatedSensorReadingDecorator ověří, že value není null a typ je platný
+   └─► SensorProducer pošle SensorReading do Kafka topiku [sensor-data]
+
+4. Alert Service (:8083)
+   ├─ SensorConsumer čte z Kafka [sensor-data]
+   ├─ AlertService porovná 22.5 < limit 75.0 → vše v pořádku
+   └─ nic se nestane ✅
+
+5. Sensor Service (:8081)
+   ├─ SensorReadingConsumer čte z Kafka [sensor-data]  ← (nová třída)
+   ├─► Hazelcast Map: sensorId="A3" → 22.5°C  (cachování aktuální hodnoty)
+   └─► Elasticsearch: ukládá pro historii
+```
+## Alert data flow
+```text
+3. Ingestion Service
+   └─► Kafka [sensor-data]: {"sensorId":"A3", "value": 81.0}
+
+4. Alert Service
+   ├─ SensorConsumer přečte zprávu
+   ├─ AlertService: 81.0 > limit 75.0 → ALERT!
+   ├─ uloží Alert do PostgreSQL
+   ├─ SensorEventPublisher upozorní posluchače (Observer)
+   └─► AlertProducer pošle Alert do Kafka topiku [alerts]
+
+5. Notification Service (:8084)
+   ├─ AlertConsumer čte z Kafka [alerts]
+   ├─ NotificationStrategy vybere kanál (Strategy)
+   ├─ EmailNotificationStrategy → zaloguje "would send email to admin"
+   └─► uloží NotificationLog do PostgreSQL
+```
+Dotazy na aktualni a historicka data:
+```text
+Browser → GET /api/sensors/A3/current → API Gateway → Sensor Service
+        → Hazelcast Map → vrátí 22.5°C  (okamžitě, bez přístupu do DB)
+
+Browser → GET /api/sensors/A3/history?from=...
+        → API Gateway → Sensor Service
+        → SensorQueryBuilder sestaví ES dotaz
+        → Elasticsearch → vrátí historii naměřených hodnot
 
 ```
-cd existing_repo
-git remote add origin https://gitlab.fel.cvut.cz/lengykri/nss.git
-git branch -M main
-git push -uf origin main
+## Project structure
+```text
+nss-project/
+├── docker-compose.yml          ← spouští všechny mikroslužby, Kafka, PostgreSQL, 
+│                                  Elasticsearch a Hazelcast najednou
+├── simulator.sh                ← bash skript, každou sekundu posílá náhodná data
+│                                  senzorů přes POST na API Gateway
+│
+├── api-gateway/
+│   ├── pom.xml                 ← Maven závislosti pro Spring Cloud Gateway
+│   └── src/main/
+│       ├── java/com/iotmonitor/gateway/
+│       │   ├── GatewayApplication.java
+│       │   │                   ← spouští API Gateway (main metoda)
+│       │   └── interceptor/
+│       │       └── RequestLoggingInterceptor.java
+│       │                       ← zachytí každý příchozí HTTP požadavek
+│       │                          a zaloguje ho (metoda, URL, čas)
+│       └── resources/
+│           └── application.yml ← definuje routovací pravidla (která URL
+│                                  jde na kterou mikroslužbu) + Basic Auth
+│
+├── ingestion-service/
+│   ├── pom.xml                 ← Maven závislosti (Kafka, Spring Web)
+│   └── src/main/java/com/iotmonitor/ingestion/
+│       ├── IngestionApplication.java
+│       │                       ← spouští Ingestion Service (main metoda)
+│       ├── controller/
+│       │   └── IngestionController.java
+│       │                       ← přijímá POST /api/ingest/data s měřením
+│       │                          ze senzoru (JSON body)
+│       ├── model/
+│       │   └── SensorReading.java
+│       │                       ← datová třída: sensorId, type, value, timestamp
+│       ├── validation/
+│       │   └── ValidatedSensorReadingDecorator.java
+│       │                       ← obalí SensorReading a zkontroluje, že
+│       │                          value není null a typ je platný (Decorator)
+│       └── kafka/
+│           └── SensorProducer.java
+│                               ← pošle validované SensorReading do Kafka
+│                                  topiku [sensor-data]
+│
+├── sensor-service/
+│   ├── pom.xml                 ← Maven závislosti (PostgreSQL, Hazelcast, 
+│   │                              Elasticsearch, Spring Web)
+│   └── src/main/java/com/iotmonitor/sensor/
+│       ├── SensorApplication.java
+│       │                       ← spouští Sensor Service (main metoda)
+│       ├── controller/
+│       │   └── SensorController.java
+│       │                       ← REST endpointy: přidat/odebrat senzor,
+│       │                          GET aktuální hodnota, GET historie
+│       ├── model/
+│       │   ├── Sensor.java     ← datová třída: id, name, type, area
+│       │   ├── Area.java       ← datová třída: místnost/zóna serverovny
+│       │   └── AlertLimit.java ← datová třída: limit pro daný senzor (např. 75.0°C)
+│       ├── service/
+│       │   └── SensorService.java
+│       │                       ← business logika: CRUD senzorů; @Cacheable
+│       │                          cachuje výsledky v Hazelcastu
+│       ├── factory/
+│       │   └── SensorReadingFactory.java
+│       │                       ← vytváří objekty SensorReading ze surových
+│       │                          dat (pattern Factory)
+│       ├── search/
+│       │   └── SensorQueryBuilder.java
+│       │                       ← sestavuje Elasticsearch dotazy pro filtrování
+│       │                          historických dat (pattern Builder)
+│       ├── kafka/
+│       │   └── SensorReadingConsumer.java
+│       │                       ← čte zprávy z Kafka topiku [sensor-data],
+│       │                          ukládá aktuální hodnotu do Hazelcastu
+│       │                          a historii do Elasticsearch
+│       └── repository/
+│           ├── SensorRepository.java
+│           │                   ← CRUD operace nad PostgreSQL (senzory, limity)
+│           └── SensorSearchRepository.java
+│                               ← dotazy do Elasticsearch (historická data)
+│
+├── alert-service/
+│   ├── pom.xml                 ← Maven závislosti (Kafka, PostgreSQL)
+│   └── src/main/java/com/iotmonitor/alert/
+│       ├── AlertApplication.java
+│       │                       ← spouští Alert Service (main metoda)
+│       ├── model/
+│       │   └── Alert.java      ← datová třída: sensorId, value, limit,
+│       │                          timestamp, status
+│       ├── service/
+│       │   └── AlertService.java
+│       │                       ← porovná příchozí hodnotu s limitem;
+│       │                          pokud value > limit → vytvoří Alert
+│       │                          a uloží ho do PostgreSQL
+│       ├── event/
+│       │   └── SensorEventPublisher.java
+│       │                       ← po vzniku alertu upozorní registrované
+│       │                          posluchače uvnitř služby (pattern Observer)
+│       └── kafka/
+│           ├── SensorConsumer.java
+│           │                   ← čte měření z Kafka topiku [sensor-data]
+│           │                      a předává je do AlertService
+│           └── AlertProducer.java
+│                               ← pošle vzniklý Alert do Kafka topiku [alerts]
+│
+└── notification-service/
+    ├── pom.xml                 ← Maven závislosti (Kafka, PostgreSQL, mail)
+    └── src/main/java/com/iotmonitor/notification/
+        ├── NotificationApplication.java
+        │                       ← spouští Notification Service (main metoda)
+        ├── model/
+        │   └── NotificationLog.java
+        │                       ← datová třída: záznam o odeslané notifikaci
+        │                          (komu, kdy, jaký alert)
+        ├── strategy/
+        │   ├── NotificationStrategy.java
+        │   │                   ← interface: definuje metodu notify()
+        │   │                      (pattern Strategy)
+        │   ├── EmailNotificationStrategy.java
+        │   │                   ← implementace: zaloguje "would send email
+        │   │                      to admin" (simulace odeslání e-mailu)
+        │   └── LogNotificationStrategy.java
+        │                       ← implementace: pouze zaloguje alert
+        │                          do konzole/souboru
+        └── kafka/
+            └── AlertConsumer.java
+                                ← čte Alerty z Kafka topiku [alerts],
+                                   vybere správnou NotificationStrategy
+                                   a uloží NotificationLog do PostgreSQL
 ```
-
-## Integrate with your tools
-
-* [Set up project integrations](https://gitlab.fel.cvut.cz/lengykri/nss/-/settings/integrations)
-
-## Collaborate with your team
-
-* [Invite team members and collaborators](https://docs.gitlab.com/user/project/members/)
-* [Create a new merge request](https://docs.gitlab.com/user/project/merge_requests/creating_merge_requests/)
-* [Automatically close issues from merge requests](https://docs.gitlab.com/user/project/issues/managing_issues/#closing-issues-automatically)
-* [Enable merge request approvals](https://docs.gitlab.com/user/project/merge_requests/approvals/)
-* [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
-
-## Test and Deploy
-
-Use the built-in continuous integration in GitLab.
-
-* [Get started with GitLab CI/CD](https://docs.gitlab.com/ci/quick_start/)
-* [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/user/application_security/sast/)
-* [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/topics/autodevops/requirements/)
-* [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/user/clusters/agent/)
-* [Set up protected environments](https://docs.gitlab.com/ci/environments/protected_environments/)
-
-***
-
-# Editing this README
-
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
-
-## Suggestions for a good README
-
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
-
-## Name
-Choose a self-explaining name for your project.
-
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
-
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
-
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
-
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
-
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
-
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
-
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
-
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
-
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
-
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
-
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
