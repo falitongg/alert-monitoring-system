@@ -47,7 +47,7 @@ public class SecurityConfig {
     @Bean
     public InMemoryUserDetailsManager users(AuthProperties properties) {
         List<UserDetails> users = properties.getUsers().stream()
-                .map(credential -> (UserDetails) User.withUsername(credential.getUsername())
+                .map(credential -> User.withUsername(credential.getUsername())
                         .password(credential.getPassword())
                         .roles(credential.getRole())
                         .build())
