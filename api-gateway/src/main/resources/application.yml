@@ -1,0 +1,16 @@
+server:
+  port: 8080
+
+# adresy mikroslužeb (v Dockeru jméno service = hostname)
+# localhost
+services:
+#  ingestion: http://ingestion-service:8082
+#  sensor:    http://sensor-service:8081
+#  alert:     http://alert-service:8083
+  ingestion: http://localhost:8082
+  sensor:    http://localhost:8081
+  alert:     http://localhost:8083
+
+logging:
+  level:
+    cz.cvut.nss: DEBUG
