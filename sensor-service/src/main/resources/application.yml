@@ -5,9 +5,9 @@ spring:
   application:
     name: sensor-service
   datasource:
-    url: ${SENSOR_DB_URL:jdbc:h2:mem:sensor_service;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1}
-    username: ${SENSOR_DB_USERNAME:sa}
-    password: ${SENSOR_DB_PASSWORD:}
+    url: ${SENSOR_DB_URL:jdbc:postgresql://localhost:5433/sensor_db}
+    username: ${SENSOR_DB_USERNAME:sensor_user}
+    password: ${SENSOR_DB_PASSWORD:sensor_password}
   jpa:
     hibernate:
       ddl-auto: ${SENSOR_JPA_DDL_AUTO:update}

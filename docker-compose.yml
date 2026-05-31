@@ -1,0 +1,20 @@
+services:
+  sensor-db:
+    image: postgres:16
+    container_name: nss-sensor-db
+    environment:
+      POSTGRES_DB: sensor_db
+      POSTGRES_USER: sensor_user
+      POSTGRES_PASSWORD: sensor_password
+    ports:
+      - "5433:5432"
+    volumes:
+      - sensor-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sensor_user -d sensor_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  sensor-db-data:
