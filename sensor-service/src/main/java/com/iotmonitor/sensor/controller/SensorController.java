@@ -15,6 +15,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -49,6 +50,21 @@ public class SensorController {
     @PutMapping("/{sensorId}")
     public SensorResponse update(@PathVariable String sensorId, @RequestBody SensorUpdateRequest request) {
         return sensorService.updateSensor(sensorId, request);
+    }
+
+    @PatchMapping("/{sensorId}/area/{areaId}")
+    public SensorResponse setArea(@PathVariable String sensorId, @PathVariable Long areaId) {
+        return sensorService.setSensorArea(sensorId, areaId);
+    }
+
+    @PatchMapping("/{sensorId}/alert-limit/{alertLimitId}")
+    public SensorResponse setAlertLimit(@PathVariable String sensorId, @PathVariable Long alertLimitId) {
+        return sensorService.setSensorAlertLimit(sensorId, alertLimitId);
+    }
+
+    @PatchMapping("/{sensorId}/active")
+    public SensorResponse setActive(@PathVariable String sensorId, @RequestParam boolean active) {
+        return sensorService.setSensorActive(sensorId, active);
     }
 
     @DeleteMapping("/{sensorId}")

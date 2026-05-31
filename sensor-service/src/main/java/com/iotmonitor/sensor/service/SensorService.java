@@ -91,6 +91,29 @@ public class SensorService {
     }
 
     @Transactional
+    public SensorResponse setSensorArea(String externalId, Long areaId) {
+        Sensor sensor = findSensor(externalId);
+        sensor.setArea(findArea(areaId));
+        return toSensorResponse(sensor);
+    }
+
+    @Transactional
+    public SensorResponse setSensorAlertLimit(String externalId, Long alertLimitId) {
+        Sensor sensor = findSensor(externalId);
+        AlertLimit alertLimit = findAlertLimit(alertLimitId);
+        validateLimitForSensor(sensor.getType(), alertLimit);
+        sensor.setAlertLimit(alertLimit);
+        return toSensorResponse(sensor);
+    }
+
+    @Transactional
+    public SensorResponse setSensorActive(String externalId, boolean active) {
+        Sensor sensor = findSensor(externalId);
+        sensor.setActive(active);
+        return toSensorResponse(sensor);
+    }
+
+    @Transactional
     public void deleteSensor(String externalId) {
         Sensor sensor = findSensor(externalId);
         readingRepository.deleteBySensorExternalId(externalId);
