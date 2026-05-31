@@ -103,6 +103,7 @@ public class SensorService {
         AlertLimit alertLimit = findAlertLimit(alertLimitId);
         validateLimitForSensor(sensor.getType(), alertLimit);
         sensor.setAlertLimit(alertLimit);
+        // TODO: Publish sensor limit assignment to Kafka topic limit-changes.
         return toSensorResponse(sensor);
     }
 
@@ -169,6 +170,7 @@ public class SensorService {
             throw new ConflictException("Alert limit already exists: " + request.name());
         });
         AlertLimit limit = new AlertLimit(request.name(), request.type(), request.threshold());
+        // TODO: Publish created limit to Kafka topic limit-changes after persisting it.
         return toAlertLimitResponse(alertLimitRepository.save(limit));
     }
 
@@ -196,6 +198,7 @@ public class SensorService {
         if (request.threshold() != null) {
             limit.setThreshold(request.threshold());
         }
+        // TODO: Publish updated limit to Kafka topic limit-changes.
         return toAlertLimitResponse(limit);
     }
 
@@ -204,11 +207,13 @@ public class SensorService {
         if (sensorRepository.existsByAlertLimitId(id)) {
             throw new ConflictException("Alert limit is used by sensors: " + id);
         }
+        // TODO: Publish deleted limit to Kafka topic limit-changes.
         alertLimitRepository.delete(findAlertLimit(id));
     }
 
     @Transactional
     public SensorReadingResponse processReading(SensorReadingDto dto) {
+        // TODO: Call this from SensorReadingConsumer when Kafka sensor-data is enabled.
         Sensor sensor = findSensor(dto.sensorId());
         if (!sensor.isActive()) {
             throw new InvalidReadingException("Sensor is inactive: " + dto.sensorId());
@@ -219,12 +224,14 @@ public class SensorService {
 
         Instant recordedAt = dto.recordedAt() != null ? dto.recordedAt() : Instant.now();
         SensorReading reading = readingFactory.create(sensor, dto.type(), dto.value(), recordedAt);
+        // TODO: Store current value in Hazelcast and history in Elasticsearch.
         return toReadingResponse(readingRepository.save(reading));
     }
 
     @Transactional(readOnly = true)
     public SensorReadingResponse getCurrentReading(String sensorId) {
         findSensor(sensorId);
+        // TODO: Read current sensor value from Hazelcast instead of PostgreSQL.
         return searchRepository.findCurrent(sensorId)
                 .map(this::toReadingResponse)
                 .orElseThrow(() -> new NotFoundException("No readings for sensor: " + sensorId));
@@ -234,6 +241,7 @@ public class SensorService {
     public List<SensorReadingResponse> getHistory(String sensorId, Instant from, Instant to) {
         findSensor(sensorId);
         SensorQueryBuilder.HistoryRange range = new SensorQueryBuilder().from(from).to(to).build();
+        // TODO: Read historical sensor values from Elasticsearch when search storage is added.
         return searchRepository.findHistory(sensorId, range.from(), range.to()).stream()
                 .map(this::toReadingResponse)
                 .toList();

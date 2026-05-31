@@ -73,6 +73,7 @@ public class SensorController {
         return ResponseEntity.noContent().build();
     }
 
+    // TODO: replace this synchronous REST entrypoint with Kafka consumer for sensor-data.
     @PostMapping("/readings")
     public ResponseEntity<SensorReadingResponse> processReading(@Valid @RequestBody SensorReadingDto dto) {
         SensorReadingResponse created = sensorService.processReading(dto);
