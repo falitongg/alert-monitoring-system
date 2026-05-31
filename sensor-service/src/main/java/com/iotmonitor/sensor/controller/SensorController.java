@@ -5,7 +5,8 @@ import com.iotmonitor.sensor.dto.SensorReadingResponse;
 import com.iotmonitor.sensor.dto.SensorRequest;
 import com.iotmonitor.sensor.dto.SensorResponse;
 import com.iotmonitor.sensor.dto.SensorUpdateRequest;
-import com.iotmonitor.sensor.service.SensorService;
+import com.iotmonitor.sensor.service.SensorCatalogService;
+import com.iotmonitor.sensor.service.SensorReadingService;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.time.Instant;
@@ -29,60 +30,61 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class SensorController {
 
-    private final SensorService sensorService;
+    private final SensorCatalogService sensorCatalogService;
+    private final SensorReadingService sensorReadingService;
 
     @GetMapping
     public List<SensorResponse> list() {
-        return sensorService.listSensors();
+        return sensorCatalogService.listSensors();
     }
 
     @PostMapping
     public ResponseEntity<SensorResponse> create(@Valid @RequestBody SensorRequest request) {
-        SensorResponse created = sensorService.createSensor(request);
+        SensorResponse created = sensorCatalogService.createSensor(request);
         return ResponseEntity.created(URI.create("/api/sensors/" + created.externalId())).body(created);
     }
 
     @GetMapping("/{sensorId}")
     public SensorResponse get(@PathVariable String sensorId) {
-        return sensorService.getSensor(sensorId);
+        return sensorCatalogService.getSensor(sensorId);
     }
 
     @PutMapping("/{sensorId}")
     public SensorResponse update(@PathVariable String sensorId, @RequestBody SensorUpdateRequest request) {
-        return sensorService.updateSensor(sensorId, request);
+        return sensorCatalogService.updateSensor(sensorId, request);
     }
 
     @PatchMapping("/{sensorId}/area/{areaId}")
     public SensorResponse setArea(@PathVariable String sensorId, @PathVariable Long areaId) {
-        return sensorService.setSensorArea(sensorId, areaId);
+        return sensorCatalogService.setSensorArea(sensorId, areaId);
     }
 
     @PatchMapping("/{sensorId}/alert-limit/{alertLimitId}")
     public SensorResponse setAlertLimit(@PathVariable String sensorId, @PathVariable Long alertLimitId) {
-        return sensorService.setSensorAlertLimit(sensorId, alertLimitId);
+        return sensorCatalogService.setSensorAlertLimit(sensorId, alertLimitId);
     }
 
     @PatchMapping("/{sensorId}/active")
     public SensorResponse setActive(@PathVariable String sensorId, @RequestParam boolean active) {
-        return sensorService.setSensorActive(sensorId, active);
+        return sensorCatalogService.setSensorActive(sensorId, active);
     }
 
     @DeleteMapping("/{sensorId}")
     public ResponseEntity<Void> delete(@PathVariable String sensorId) {
-        sensorService.deleteSensor(sensorId);
+        sensorCatalogService.deleteSensor(sensorId);
         return ResponseEntity.noContent().build();
     }
 
     // TODO: replace this synchronous REST entrypoint with Kafka consumer for sensor-data.
     @PostMapping("/readings")
     public ResponseEntity<SensorReadingResponse> processReading(@Valid @RequestBody SensorReadingDto dto) {
-        SensorReadingResponse created = sensorService.processReading(dto);
+        SensorReadingResponse created = sensorReadingService.processReading(dto);
         return ResponseEntity.created(URI.create("/api/sensors/" + created.sensorId() + "/current")).body(created);
     }
 
     @GetMapping("/{sensorId}/current")
     public SensorReadingResponse current(@PathVariable String sensorId) {
-        return sensorService.getCurrentReading(sensorId);
+        return sensorReadingService.getCurrentReading(sensorId);
     }
 
     @GetMapping("/{sensorId}/history")
@@ -90,6 +92,6 @@ public class SensorController {
             @PathVariable String sensorId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to) {
-        return sensorService.getHistory(sensorId, from, to);
+        return sensorReadingService.getHistory(sensorId, from, to);
     }
 }
