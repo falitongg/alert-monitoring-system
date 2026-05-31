@@ -9,7 +9,7 @@ import com.iotmonitor.sensor.exception.NotFoundException;
 import com.iotmonitor.sensor.model.AlertLimit;
 import com.iotmonitor.sensor.model.Area;
 import com.iotmonitor.sensor.model.Sensor;
-import com.iotmonitor.sensor.model.SensorType;
+import com.iotmonitor.common.model.SensorType;
 import com.iotmonitor.sensor.repository.AlertLimitRepository;
 import com.iotmonitor.sensor.repository.AreaRepository;
 import com.iotmonitor.sensor.repository.SensorReadingRepository;

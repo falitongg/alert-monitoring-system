@@ -1,6 +1,6 @@
 package com.iotmonitor.sensor.dto;
 
-import com.iotmonitor.sensor.model.SensorType;
+import com.iotmonitor.common.model.SensorType;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;

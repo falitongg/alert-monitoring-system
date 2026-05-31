@@ -1,6 +1,6 @@
 package com.iotmonitor.sensor.dto;
 
-import com.iotmonitor.sensor.model.SensorType;
+import com.iotmonitor.common.model.SensorType;
 
 public record SensorResponse(
         Long id,

@@ -1,4 +1,4 @@
-package com.iotmonitor.sensor.model;
+package com.iotmonitor.common.model;
 
 public enum SensorType {
     TEMPERATURE,
