@@ -3,7 +3,7 @@ package com.iotmonitor.sensor.controller;
 import com.iotmonitor.sensor.dto.AlertLimitRequest;
 import com.iotmonitor.sensor.dto.AlertLimitResponse;
 import com.iotmonitor.sensor.dto.AlertLimitUpdateRequest;
-import com.iotmonitor.sensor.service.SensorService;
+import com.iotmonitor.sensor.service.AlertLimitService;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.List;
@@ -23,32 +23,32 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class AlertLimitController {
 
-    private final SensorService sensorService;
+    private final AlertLimitService alertLimitService;
 
     @GetMapping
     public List<AlertLimitResponse> list() {
-        return sensorService.listAlertLimits();
+        return alertLimitService.listAlertLimits();
     }
 
     @PostMapping
     public ResponseEntity<AlertLimitResponse> create(@Valid @RequestBody AlertLimitRequest request) {
-        AlertLimitResponse created = sensorService.createAlertLimit(request);
+        AlertLimitResponse created = alertLimitService.createAlertLimit(request);
         return ResponseEntity.created(URI.create("/api/limits/" + created.id())).body(created);
     }
 
     @GetMapping("/{id}")
     public AlertLimitResponse get(@PathVariable Long id) {
-        return sensorService.getAlertLimit(id);
+        return alertLimitService.getAlertLimit(id);
     }
 
     @PutMapping("/{id}")
     public AlertLimitResponse update(@PathVariable Long id, @RequestBody AlertLimitUpdateRequest request) {
-        return sensorService.updateAlertLimit(id, request);
+        return alertLimitService.updateAlertLimit(id, request);
     }
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
-        sensorService.deleteAlertLimit(id);
+        alertLimitService.deleteAlertLimit(id);
         return ResponseEntity.noContent().build();
     }
 }

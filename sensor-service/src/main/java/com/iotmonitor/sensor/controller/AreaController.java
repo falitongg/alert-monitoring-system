@@ -3,7 +3,7 @@ package com.iotmonitor.sensor.controller;
 import com.iotmonitor.sensor.dto.AreaRequest;
 import com.iotmonitor.sensor.dto.AreaResponse;
 import com.iotmonitor.sensor.dto.AreaUpdateRequest;
-import com.iotmonitor.sensor.service.SensorService;
+import com.iotmonitor.sensor.service.AreaService;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.List;
@@ -23,32 +23,32 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class AreaController {
 
-    private final SensorService sensorService;
+    private final AreaService areaService;
 
     @GetMapping
     public List<AreaResponse> list() {
-        return sensorService.listAreas();
+        return areaService.listAreas();
     }
 
     @PostMapping
     public ResponseEntity<AreaResponse> create(@Valid @RequestBody AreaRequest request) {
-        AreaResponse created = sensorService.createArea(request);
+        AreaResponse created = areaService.createArea(request);
         return ResponseEntity.created(URI.create("/api/areas/" + created.id())).body(created);
     }
 
     @GetMapping("/{id}")
     public AreaResponse get(@PathVariable Long id) {
-        return sensorService.getArea(id);
+        return areaService.getArea(id);
     }
 
     @PutMapping("/{id}")
     public AreaResponse update(@PathVariable Long id, @RequestBody AreaUpdateRequest request) {
-        return sensorService.updateArea(id, request);
+        return areaService.updateArea(id, request);
     }
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
-        sensorService.deleteArea(id);
+        areaService.deleteArea(id);
         return ResponseEntity.noContent().build();
     }
 }
