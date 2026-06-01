@@ -18,7 +18,6 @@ public class SensorConsumer {
     private final AlertService alertService;
     private final ObjectMapper objectMapper;
 
-    // TODO: When Ingestion Service is ready, keep this consumer and align SensorReadingEvent with its published schema.
     @KafkaListener(topics = "${alert.kafka.topics.sensor-data}")
     public void consume(String payload) {
         try {
