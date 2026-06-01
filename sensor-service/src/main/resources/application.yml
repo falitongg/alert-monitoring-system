@@ -15,6 +15,16 @@ spring:
     properties:
       hibernate:
         format_sql: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: sensor-service
+      auto-offset-reset: earliest
+
+app:
+  kafka:
+    topics:
+      sensor-data: sensor-data
 
 logging:
   level:
