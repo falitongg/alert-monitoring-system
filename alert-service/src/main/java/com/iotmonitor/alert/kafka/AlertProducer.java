@@ -20,6 +20,7 @@ public class AlertProducer {
     @Value("${alert.kafka.topics.alerts}")
     private String alertsTopic;
 
+    /** Publishes created alerts for Notification Service and other downstream consumers. */
     public void publish(AlertCreatedEvent event) {
         try {
             kafkaTemplate.send(alertsTopic, event.sensorId(), objectMapper.writeValueAsString(event));

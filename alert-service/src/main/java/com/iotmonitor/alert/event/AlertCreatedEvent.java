@@ -3,6 +3,7 @@ package com.iotmonitor.alert.event;
 import com.iotmonitor.alert.model.SensorType;
 import java.time.Instant;
 
+/** Kafka payload published after Alert Service stores a new alert. */
 public record AlertCreatedEvent(
         Long alertId,
         String sensorId,

@@ -18,7 +18,7 @@ public class LimitConsumer {
     private final AlertLimitService alertLimitService;
     private final ObjectMapper objectMapper;
 
-    // TODO: When Sensor Service publishes limit changes, align LimitChangedEvent with its outgoing schema.
+    /** Keeps Alert Service's local limit snapshots in sync with Sensor Service. */
     @KafkaListener(topics = "${alert.kafka.topics.limit-changes}")
     public void consume(String payload) {
         try {

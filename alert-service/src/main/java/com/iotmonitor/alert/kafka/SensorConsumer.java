@@ -18,6 +18,7 @@ public class SensorConsumer {
     private final AlertService alertService;
     private final ObjectMapper objectMapper;
 
+    /** Handles new sensor readings and asks AlertService whether they exceed a limit. */
     @KafkaListener(topics = "${alert.kafka.topics.sensor-data}")
     public void consume(String payload) {
         try {
