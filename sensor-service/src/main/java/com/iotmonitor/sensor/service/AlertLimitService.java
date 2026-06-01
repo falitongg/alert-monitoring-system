@@ -5,7 +5,9 @@ import com.iotmonitor.sensor.dto.AlertLimitResponse;
 import com.iotmonitor.sensor.dto.AlertLimitUpdateRequest;
 import com.iotmonitor.sensor.exception.ConflictException;
 import com.iotmonitor.sensor.exception.NotFoundException;
+import com.iotmonitor.sensor.kafka.LimitProducer;
 import com.iotmonitor.sensor.model.AlertLimit;
+import com.iotmonitor.sensor.model.Sensor;
 import com.iotmonitor.sensor.repository.AlertLimitRepository;
 import com.iotmonitor.sensor.repository.SensorRepository;
 import java.util.List;
@@ -20,6 +22,7 @@ public class AlertLimitService {
     private final AlertLimitRepository alertLimitRepository;
     private final SensorRepository sensorRepository;
     private final SensorMapper mapper;
+    private final LimitProducer limitProducer;
 
     @Transactional
     public AlertLimitResponse createAlertLimit(AlertLimitRequest request) {
@@ -27,7 +30,6 @@ public class AlertLimitService {
             throw new ConflictException("Alert limit already exists: " + request.name());
         });
         AlertLimit limit = new AlertLimit(request.name(), request.type(), request.threshold());
-        // TODO: Publish created limit to Kafka topic limit-changes after persisting it.
         return mapper.toAlertLimitResponse(alertLimitRepository.save(limit));
     }
 
@@ -55,7 +57,7 @@ public class AlertLimitService {
         if (request.threshold() != null) {
             limit.setThreshold(request.threshold());
         }
-        // TODO: Publish updated limit to Kafka topic limit-changes.
+        publishLimitForAssignedSensors(limit);
         return mapper.toAlertLimitResponse(limit);
     }
 
@@ -64,8 +66,15 @@ public class AlertLimitService {
         if (sensorRepository.existsByAlertLimitId(id)) {
             throw new ConflictException("Alert limit is used by sensors: " + id);
         }
-        // TODO: Publish deleted limit to Kafka topic limit-changes.
         alertLimitRepository.delete(findAlertLimit(id));
+    }
+
+    private void publishLimitForAssignedSensors(AlertLimit limit) {
+        for (Sensor sensor : sensorRepository.findByAlertLimitId(limit.getId())) {
+            if (sensor.isActive()) {
+                limitProducer.publishUpsert(sensor);
+            }
+        }
     }
 
     private AlertLimit findAlertLimit(Long id) {
