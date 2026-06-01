@@ -12,7 +12,7 @@ public class SensorReading implements SensorReadingInterface {
 
     private String sensorId;
 
-    /** Sensor type as sent on the wire ("temp", "hum", "ping"). */
+    /** Sensor type as sent on the wire (TEMPERATURE/HUMIDITY/PING). */
     @JsonProperty("type")
     private String sensorType;
 
