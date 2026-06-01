@@ -3,16 +3,13 @@ package com.iotmonitor.ingestion.validation;
 import com.iotmonitor.ingestion.model.SensorReadingInterface;
 
 import java.time.LocalDateTime;
-import java.util.Set;
+import com.iotmonitor.common.model.SensorType;
 
 /**
  * Decorator over a SensorReadingInterface that adds validation
  * without changing the wrapped object's contract (FR-01, section 8.1.2).
  */
 public class ValidatedSensorReadingDecorator implements SensorReadingInterface {
-
-    /** Sensor types accepted by the system. */
-    private static final Set<String> VALID_TYPES = Set.of("temp", "hum", "ping");
 
     private final SensorReadingInterface delegate;
 
@@ -29,7 +26,7 @@ public class ValidatedSensorReadingDecorator implements SensorReadingInterface {
         return delegate.getSensorId() != null && !delegate.getSensorId().isBlank()
                 && delegate.getValue() != null && Double.isFinite(delegate.getValue())
                 && delegate.getSensorType() != null
-                && VALID_TYPES.contains(delegate.getSensorType());
+                && SensorType.fromWire(delegate.getSensorType()).isPresent();
     }
 
     @Override
