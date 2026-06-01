@@ -25,6 +25,9 @@ app:
   kafka:
     topics:
       sensor-data: sensor-data
+      limit-changes: limit-changes
+      limit-changes-partitions: 3
+      limit-changes-replicas: 1
 
 logging:
   level:

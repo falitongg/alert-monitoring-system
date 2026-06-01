@@ -6,6 +6,7 @@ import com.iotmonitor.sensor.dto.SensorUpdateRequest;
 import com.iotmonitor.sensor.exception.ConflictException;
 import com.iotmonitor.sensor.exception.InvalidReadingException;
 import com.iotmonitor.sensor.exception.NotFoundException;
+import com.iotmonitor.sensor.kafka.LimitProducer;
 import com.iotmonitor.sensor.model.AlertLimit;
 import com.iotmonitor.sensor.model.Area;
 import com.iotmonitor.sensor.model.Sensor;
@@ -28,6 +29,7 @@ public class SensorCatalogService {
     private final AlertLimitRepository alertLimitRepository;
     private final SensorReadingRepository readingRepository;
     private final SensorMapper mapper;
+    private final LimitProducer limitProducer;
 
     @Transactional
     public SensorResponse createSensor(SensorRequest request) {
@@ -44,7 +46,9 @@ public class SensorCatalogService {
         validateLimitForSensor(request.type(), alertLimit);
         sensor.setAlertLimit(alertLimit);
         sensor.setActive(request.active() == null || request.active());
-        return mapper.toSensorResponse(sensorRepository.save(sensor));
+        Sensor saved = sensorRepository.save(sensor);
+        publishLimitState(saved);
+        return mapper.toSensorResponse(saved);
     }
 
     @Transactional(readOnly = true)
@@ -74,6 +78,7 @@ public class SensorCatalogService {
         if (request.active() != null) {
             sensor.setActive(request.active());
         }
+        publishLimitState(sensor);
         return mapper.toSensorResponse(sensor);
     }
 
@@ -90,7 +95,7 @@ public class SensorCatalogService {
         AlertLimit alertLimit = findAlertLimit(alertLimitId);
         validateLimitForSensor(sensor.getType(), alertLimit);
         sensor.setAlertLimit(alertLimit);
-        // TODO: Publish sensor limit assignment to Kafka topic limit-changes.
+        publishLimitState(sensor);
         return mapper.toSensorResponse(sensor);
     }
 
@@ -98,14 +103,24 @@ public class SensorCatalogService {
     public SensorResponse setSensorActive(String externalId, boolean active) {
         Sensor sensor = findSensor(externalId);
         sensor.setActive(active);
+        publishLimitState(sensor);
         return mapper.toSensorResponse(sensor);
     }
 
     @Transactional
     public void deleteSensor(String externalId) {
         Sensor sensor = findSensor(externalId);
+        limitProducer.publishDelete(sensor.getExternalId());
         readingRepository.deleteBySensorExternalId(externalId);
         sensorRepository.delete(sensor);
+    }
+
+    private void publishLimitState(Sensor sensor) {
+        if (!sensor.isActive() || sensor.getAlertLimit() == null) {
+            limitProducer.publishDelete(sensor.getExternalId());
+            return;
+        }
+        limitProducer.publishUpsert(sensor);
     }
 
     private Sensor findSensor(String externalId) {
