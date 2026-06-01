@@ -1,0 +1,38 @@
+server:
+  port: 8083
+
+spring:
+  application:
+    name: alert-service
+  datasource:
+    url: ${ALERT_DB_URL:jdbc:postgresql://localhost:5434/alert_db}
+    username: ${ALERT_DB_USERNAME:alert_user}
+    password: ${ALERT_DB_PASSWORD:alert_password}
+  jpa:
+    hibernate:
+      ddl-auto: ${ALERT_JPA_DDL_AUTO:update}
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: alert-service
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+
+alert:
+  kafka:
+    topics:
+      sensor-data: sensor-data
+      limit-changes: limit-changes
+      alerts: alerts
+
+logging:
+  level:
+    com.iotmonitor.alert: DEBUG
