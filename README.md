@@ -1,3 +1,5 @@
+!!!для локального тестирования Kafka нужно добавлять `KAFKA_BOOTSTRAP_SERVERS=localhost:19092` в локальные переменные ВСЕХ микросервисов
+
 # Monitorování serverovny
  - 3 typy senzorů — teplota, vlhkost, ping
 
@@ -15,7 +17,7 @@ request → Nginx (:80, round-robin) → API Gateway (2 instance, Basic Auth) �
 ## Normal data flow:
 ```text
 1. Bash skript
-   └─► POST /api/ingest/data {"sensorId":"A3", "type":"temp", "value": 22.5}
+   └─► POST /api/ingest/data {"sensorId":"A3", "type":"TEMPERATURE", "value": 22.5}
 
 2. API Gateway (:8080)
    └─► vidí /api/ingest/** → přeposílá do Ingestion Service
