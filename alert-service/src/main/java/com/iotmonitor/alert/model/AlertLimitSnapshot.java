@@ -1,5 +1,6 @@
 package com.iotmonitor.alert.model;
 
+import com.iotmonitor.common.model.SensorType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;

@@ -8,7 +8,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
-import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 @Slf4j
 @Component
@@ -16,7 +16,7 @@ import tools.jackson.databind.ObjectMapper;
 public class SensorConsumer {
 
     private final AlertService alertService;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
 
     /** Handles new sensor readings and asks AlertService whether they exceed a limit. */
     @KafkaListener(topics = "${alert.kafka.topics.sensor-data}")

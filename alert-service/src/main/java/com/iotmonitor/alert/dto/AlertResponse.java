@@ -1,7 +1,7 @@
 package com.iotmonitor.alert.dto;
 
 import com.iotmonitor.alert.model.AlertStatus;
-import com.iotmonitor.alert.model.SensorType;
+import com.iotmonitor.common.model.SensorType;
 import java.time.Instant;
 
 public record AlertResponse(

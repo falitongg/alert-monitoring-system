@@ -8,7 +8,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
-import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 @Slf4j
 @Component
@@ -16,11 +16,11 @@ import tools.jackson.databind.ObjectMapper;
 public class LimitConsumer {
 
     private final AlertLimitService alertLimitService;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
 
     /** Keeps Alert Service's local limit snapshots in sync with Sensor Service. */
     @KafkaListener(topics = "${alert.kafka.topics.limit-changes}")
-    public void consume(String payload) {
+    public void onMessage(String payload) {
         try {
             alertLimitService.applyLimitChange(objectMapper.readValue(payload, LimitChangedEvent.class));
         } catch (JacksonException ex) {

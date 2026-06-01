@@ -7,12 +7,11 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.iotmonitor.alert.dto.AlertResponse;
-import com.iotmonitor.alert.event.SensorEventPublisher;
 import com.iotmonitor.alert.event.SensorReadingEvent;
 import com.iotmonitor.alert.kafka.AlertProducer;
 import com.iotmonitor.alert.model.Alert;
 import com.iotmonitor.alert.model.AlertLimitSnapshot;
-import com.iotmonitor.alert.model.SensorType;
+import com.iotmonitor.common.model.SensorType;
 import com.iotmonitor.alert.repository.AlertLimitSnapshotRepository;
 import com.iotmonitor.alert.repository.AlertRepository;
 import java.time.Instant;
@@ -35,9 +34,6 @@ class AlertServiceTest {
     @Mock
     private AlertProducer alertProducer;
 
-    @Mock
-    private SensorEventPublisher eventPublisher;
-
     private AlertService alertService;
 
     @BeforeEach
@@ -46,8 +42,7 @@ class AlertServiceTest {
                 alertRepository,
                 limitRepository,
                 new AlertMapper(),
-                alertProducer,
-                eventPublisher);
+                alertProducer);
     }
 
     @Test
@@ -69,7 +64,6 @@ class AlertServiceTest {
         assertThat(response.get().sensorId()).isEqualTo("rack-a-temp");
         assertThat(response.get().value()).isEqualTo(82.0);
         assertThat(response.get().threshold()).isEqualTo(75.0);
-        verify(eventPublisher).publishAlertCreated(any());
         verify(alertProducer).publish(any());
     }
 
@@ -83,7 +77,6 @@ class AlertServiceTest {
 
         assertThat(response).isEmpty();
         verify(alertRepository, never()).save(any());
-        verify(eventPublisher, never()).publishAlertCreated(any());
         verify(alertProducer, never()).publish(any());
     }
 

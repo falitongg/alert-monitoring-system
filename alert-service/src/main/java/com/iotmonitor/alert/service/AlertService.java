@@ -3,7 +3,6 @@ package com.iotmonitor.alert.service;
 import com.iotmonitor.alert.dto.AlertResponse;
 import com.iotmonitor.alert.event.AlertCreatedEvent;
 import com.iotmonitor.alert.event.SensorReadingEvent;
-import com.iotmonitor.alert.event.SensorEventPublisher;
 import com.iotmonitor.alert.exception.InvalidAlertEventException;
 import com.iotmonitor.alert.exception.NotFoundException;
 import com.iotmonitor.alert.kafka.AlertProducer;
@@ -29,7 +28,6 @@ public class AlertService {
     private final AlertLimitSnapshotRepository limitRepository;
     private final AlertMapper mapper;
     private final AlertProducer alertProducer;
-    private final SensorEventPublisher eventPublisher;
 
     @Transactional
     public Optional<AlertResponse> processReading(SensorReadingEvent event) {
@@ -57,7 +55,6 @@ public class AlertService {
                 event.recordedAt() != null ? event.recordedAt() : Instant.now());
         Alert saved = alertRepository.save(alert);
         AlertCreatedEvent createdEvent = mapper.toCreatedEvent(saved);
-        eventPublisher.publishAlertCreated(createdEvent);
         alertProducer.publish(createdEvent);
         log.info("Created alert {} for sensor {}: {} > {}", saved.getId(), saved.getSensorId(),
                 saved.getValue(), saved.getThreshold());

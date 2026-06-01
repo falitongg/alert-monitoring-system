@@ -8,7 +8,7 @@ import static org.mockito.Mockito.when;
 import com.iotmonitor.alert.event.LimitChangeOperation;
 import com.iotmonitor.alert.event.LimitChangedEvent;
 import com.iotmonitor.alert.model.AlertLimitSnapshot;
-import com.iotmonitor.alert.model.SensorType;
+import com.iotmonitor.common.model.SensorType;
 import com.iotmonitor.alert.repository.AlertLimitSnapshotRepository;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
