@@ -198,15 +198,13 @@ echo '{"alertId":1,"sensorId":"A3","type":"TEMPERATURE","value":99,"threshold":3
 ### Troubleshooting checklist
 - No `[EMAIL -> ...]` in notification console → check startup log for `partitions assigned`;
   if missing, `@EnableKafka` is absent or `KAFKA_BOOTSTRAP_SERVERS` is not `localhost:19092`.
-- `alerts` topic empty → the breakage is upstream: missing `alert_limit_snapshots` row,
-  `value <= threshold`, or alert-service not connected to Kafka.
 - PowerShell errors on multi-line commands → use Git Bash/WSL, or put the command on one line.
 
 ---
 
 ## Build
 ```bash
-mvn -q -DskipTests clean package      # whole reactor
+mvn clean install      # whole reactor
 ```
 Modules: `common`, `api-gateway`, `ingestion-service`, `sensor-service`, `alert-service`,
 `notification-service`.
