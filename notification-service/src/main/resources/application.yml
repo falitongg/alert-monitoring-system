@@ -1,0 +1,35 @@
+server:
+  port: 8084
+
+spring:
+  application:
+    name: notification-service
+  datasource:
+    url: ${NOTIFICATION_DB_URL:jdbc:postgresql://localhost:5435/notification_db}
+    username: ${NOTIFICATION_DB_USERNAME:notification_user}
+    password: ${NOTIFICATION_DB_PASSWORD:notification_password}
+  jpa:
+    hibernate:
+      ddl-auto: ${NOTIFICATION_JPA_DDL_AUTO:update}
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: notification-service
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+
+notification:
+  active-strategy: ${NOTIFICATION_ACTIVE_STRATEGY:EMAIL}
+  recipient: ${NOTIFICATION_RECIPIENT:admin@serverroom.local}
+  kafka:
+    topics:
+      alerts: alerts
+
+logging:
+  level:
+    com.iotmonitor.notification: DEBUG
