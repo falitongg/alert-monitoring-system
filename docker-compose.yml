@@ -51,5 +51,23 @@ services:
       timeout: 5s
       retries: 5
 
+  alert-db:
+    image: postgres:16
+    container_name: nss-alert-db
+    environment:
+      POSTGRES_DB: alert_db
+      POSTGRES_USER: alert_user
+      POSTGRES_PASSWORD: alert_password
+    ports:
+      - "5434:5432"
+    volumes:
+      - alert-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U alert_user -d alert_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
 volumes:
   sensor-db-data:
+  alert-db-data:
