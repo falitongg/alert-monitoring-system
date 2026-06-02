@@ -21,7 +21,7 @@
 		<module>ingestion-service</module>
 		<module>sensor-service</module>
 		<module>alert-service</module>
-<!--		<module>notification-service</module>-->
+		<module>notification-service</module>
 	</modules>
 
 	<properties>
