@@ -68,6 +68,23 @@ services:
       timeout: 5s
       retries: 5
 
+  notification-db:
+    image: postgres:16
+    container_name: nss-notification-db
+    environment:
+      POSTGRES_DB: notification_db
+      POSTGRES_USER: notification_user
+      POSTGRES_PASSWORD: notification_password
+    ports:
+      - "5435:5432"
+    volumes:
+      - notification-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U notification_user -d notification_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 volumes:
   sensor-db-data:
   alert-db-data:
+  notification-db-data:
