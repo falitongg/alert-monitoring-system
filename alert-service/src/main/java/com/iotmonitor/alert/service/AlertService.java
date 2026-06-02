@@ -1,14 +1,13 @@
 package com.iotmonitor.alert.service;
 
 import com.iotmonitor.alert.dto.AlertResponse;
-import com.iotmonitor.alert.event.AlertCreatedEvent;
 import com.iotmonitor.alert.event.SensorReadingEvent;
 import com.iotmonitor.alert.exception.InvalidAlertEventException;
 import com.iotmonitor.alert.exception.NotFoundException;
-import com.iotmonitor.alert.kafka.AlertProducer;
 import com.iotmonitor.alert.model.Alert;
 import com.iotmonitor.alert.model.AlertLimitSnapshot;
 import com.iotmonitor.alert.model.AlertStatus;
+import com.iotmonitor.alert.observer.SensorEventPublisher;
 import com.iotmonitor.alert.repository.AlertLimitSnapshotRepository;
 import com.iotmonitor.alert.repository.AlertRepository;
 import java.time.Instant;
@@ -27,7 +26,7 @@ public class AlertService {
     private final AlertRepository alertRepository;
     private final AlertLimitSnapshotRepository limitRepository;
     private final AlertMapper mapper;
-    private final AlertProducer alertProducer;
+    private final SensorEventPublisher eventPublisher;
 
     @Transactional
     public Optional<AlertResponse> processReading(SensorReadingEvent event) {
@@ -54,10 +53,9 @@ public class AlertService {
                 limit.getThreshold(),
                 event.recordedAt() != null ? event.recordedAt() : Instant.now());
         Alert saved = alertRepository.save(alert);
-        AlertCreatedEvent createdEvent = mapper.toCreatedEvent(saved);
-        alertProducer.publish(createdEvent);
-        log.info("Created alert {} for sensor {}: {} > {}", saved.getId(), saved.getSensorId(),
-                saved.getValue(), saved.getThreshold());
+        // Observer pattern: hand the alert to the Subject, which fans it out to all
+        // observers (audit log, Kafka publish). AlertService no longer knows about Kafka.
+        eventPublisher.notifyAlertCreated(saved);
         return Optional.of(mapper.toResponse(saved));
     }
 
