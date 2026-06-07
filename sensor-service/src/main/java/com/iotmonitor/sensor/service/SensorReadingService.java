@@ -12,10 +12,9 @@ import com.iotmonitor.sensor.repository.SensorReadingSearchRepository;
 import com.iotmonitor.sensor.repository.SensorRepository;
 import com.iotmonitor.sensor.repository.SensorSearchRepository;
 import com.iotmonitor.sensor.search.SensorQueryBuilder;
+import com.iotmonitor.sensor.search.SensorReadingDocument;
 import java.time.Instant;
 import java.util.List;
-
-import com.iotmonitor.sensor.search.SensorReadingDocument;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
