@@ -9,6 +9,7 @@ import com.iotmonitor.sensor.model.Area;
 import com.iotmonitor.sensor.model.Sensor;
 import com.iotmonitor.sensor.model.SensorReading;
 import org.springframework.stereotype.Component;
+import com.iotmonitor.sensor.search.SensorReadingDocument;
 
 @Component
 public class SensorMapper {
@@ -43,5 +44,14 @@ public class SensorMapper {
                 reading.getType(),
                 reading.getValue(),
                 reading.getRecordedAt());
+    }
+
+    public SensorReadingResponse toReadingResponse(SensorReadingDocument document) {
+        return new SensorReadingResponse(
+                document.id() != null ? Long.valueOf(document.id()) : null,
+                document.sensorId(),
+                document.sensorType(),
+                document.value(),
+                document.recordedAt());
     }
 }
