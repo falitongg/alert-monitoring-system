@@ -7,6 +7,7 @@ import com.iotmonitor.sensor.dto.SensorResponse;
 import com.iotmonitor.sensor.dto.SensorUpdateRequest;
 import com.iotmonitor.sensor.service.SensorCatalogService;
 import com.iotmonitor.sensor.service.SensorReadingService;
+import com.iotmonitor.sensor.dto.AreaAverageResponse;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.time.Instant;
@@ -24,6 +25,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import com.iotmonitor.common.model.SensorType;
 
 @RestController
 @RequestMapping("/api/sensors")
@@ -34,7 +36,12 @@ public class SensorController {
     private final SensorReadingService sensorReadingService;
 
     @GetMapping
-    public List<SensorResponse> list() {
+    public List<SensorResponse> list(
+            @RequestParam(required = false) String name,
+            @RequestParam(required = false) String area) {
+        if (name != null || area != null) {
+            return sensorCatalogService.searchSensors(name, area);
+        }
         return sensorCatalogService.listSensors();
     }
 
@@ -93,5 +100,19 @@ public class SensorController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to) {
         return sensorReadingService.getHistory(sensorId, from, to);
+    }
+
+    @GetMapping("/areas/averages")
+    public List<AreaAverageResponse> areaAverages() {
+        return sensorReadingService.getAreaAverages();
+    }
+
+    @GetMapping("/history/search")
+    public List<SensorReadingResponse> searchHistory(
+            @RequestParam(required = false) SensorType type,
+            @RequestParam(required = false) String area,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to) {
+        return sensorReadingService.searchHistory(type, area, from, to);
     }
 }

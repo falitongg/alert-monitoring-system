@@ -18,6 +18,12 @@ import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.iotmonitor.common.model.SensorType;
+import com.iotmonitor.sensor.dto.AreaAverageResponse;
+import java.util.Collection;
+import java.util.Objects;
+import com.iotmonitor.common.model.SensorType;
+import com.iotmonitor.sensor.search.SensorReadingDocument;
 
 @Service
 @RequiredArgsConstructor
@@ -76,5 +82,68 @@ public class SensorReadingService {
     private Sensor findSensor(String externalId) {
         return sensorRepository.findByExternalId(externalId)
                 .orElseThrow(() -> new NotFoundException("Sensor not found: " + externalId));
+    }
+
+    @Transactional(readOnly = true)
+    public List<AreaAverageResponse> getAreaAverages() {
+        Collection<SensorReading> currentReadings = currentReadingCacheService.getAllCurrent();
+
+        return currentReadings.stream()
+                .filter(reading -> reading.getSensor().getArea() != null)
+                .collect(java.util.stream.Collectors.groupingBy(
+                        reading -> reading.getSensor().getArea()
+                ))
+                .entrySet()
+                .stream()
+                .map(entry -> new AreaAverageResponse(
+                        entry.getKey().getId(),
+                        entry.getKey().getName(),
+                        averageByType(entry.getValue(), SensorType.TEMPERATURE),
+                        averageByType(entry.getValue(), SensorType.HUMIDITY),
+                        averageByType(entry.getValue(), SensorType.PING)
+                ))
+                .toList();
+    }
+
+    private Double averageByType(List<SensorReading> readings, SensorType type) {
+        return readings.stream()
+                .filter(reading -> reading.getType() == type)
+                .map(SensorReading::getValue)
+                .filter(Objects::nonNull)
+                .mapToDouble(Double::doubleValue)
+                .average()
+                .stream()
+                .boxed()
+                .findFirst()
+                .orElse(null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<SensorReadingResponse> searchHistory(SensorType type, String area, Instant from, Instant to) {
+        SensorQueryBuilder.HistoryRange range = new SensorQueryBuilder().from(from).to(to).build();
+
+        List<SensorReadingDocument> documents;
+
+        if (type != null && area != null && !area.isBlank()) {
+            documents = readingSearchRepository
+                    .findBySensorTypeAndAreaNameContainingIgnoreCaseAndRecordedAtBetweenOrderByRecordedAtAsc(
+                            type, area, range.from(), range.to());
+        } else if (type != null) {
+            documents = readingSearchRepository
+                    .findBySensorTypeAndRecordedAtBetweenOrderByRecordedAtAsc(type, range.from(), range.to());
+        } else if (area != null && !area.isBlank()) {
+            documents = readingSearchRepository
+                    .findByAreaNameContainingIgnoreCaseAndRecordedAtBetweenOrderByRecordedAtAsc(
+                            area, range.from(), range.to());
+        } else {
+            documents = new java.util.ArrayList<>();
+
+            readingSearchRepository.findAll()
+                    .forEach(documents::add);
+        }
+
+        return documents.stream()
+                .map(mapper::toReadingResponse)
+                .toList();
     }
 }

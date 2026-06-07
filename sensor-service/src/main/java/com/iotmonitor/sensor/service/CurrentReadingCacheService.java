@@ -5,6 +5,7 @@ import com.hazelcast.map.IMap;
 import com.iotmonitor.sensor.config.HazelcastConfig;
 import com.iotmonitor.sensor.model.SensorReading;
 import org.springframework.stereotype.Service;
+import java.util.Collection;
 
 import java.util.Optional;
 
@@ -23,5 +24,9 @@ public class CurrentReadingCacheService {
 
     public Optional<SensorReading> getCurrent(String sensorExternalId) {
         return Optional.ofNullable(currentReadings.get(sensorExternalId));
+    }
+
+    public Collection<SensorReading> getAllCurrent() {
+        return currentReadings.values();
     }
 }
