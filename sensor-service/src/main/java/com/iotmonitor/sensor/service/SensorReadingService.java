@@ -1,10 +1,13 @@
 package com.iotmonitor.sensor.service;
 
+import com.iotmonitor.common.model.SensorType;
+import com.iotmonitor.sensor.dto.AreaAverageResponse;
 import com.iotmonitor.sensor.dto.SensorReadingDto;
 import com.iotmonitor.sensor.dto.SensorReadingResponse;
 import com.iotmonitor.sensor.exception.InvalidReadingException;
 import com.iotmonitor.sensor.exception.NotFoundException;
 import com.iotmonitor.sensor.factory.SensorReadingFactory;
+import com.iotmonitor.sensor.model.Area;
 import com.iotmonitor.sensor.model.Sensor;
 import com.iotmonitor.sensor.model.SensorReading;
 import com.iotmonitor.sensor.repository.SensorReadingRepository;
@@ -14,17 +17,15 @@ import com.iotmonitor.sensor.repository.SensorSearchRepository;
 import com.iotmonitor.sensor.search.SensorQueryBuilder;
 import com.iotmonitor.sensor.search.SensorReadingDocument;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import com.iotmonitor.common.model.SensorType;
-import com.iotmonitor.sensor.dto.AreaAverageResponse;
-import java.util.Collection;
-import java.util.Objects;
-import com.iotmonitor.common.model.SensorType;
-import com.iotmonitor.sensor.search.SensorReadingDocument;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class SensorReadingService {
@@ -37,6 +38,7 @@ public class SensorReadingService {
     private final CurrentReadingCacheService currentReadingCacheService;
     private final SensorReadingSearchRepository readingSearchRepository;
 
+    /** Persists a reading to Postgres, the Hazelcast snapshot cache, and Elasticsearch. */
     @Transactional
     public SensorReadingResponse processReading(SensorReadingDto dto) {
         Sensor sensor = findSensor(dto.sensorId());
@@ -49,14 +51,30 @@ public class SensorReadingService {
 
         Instant recordedAt = dto.recordedAt() != null ? dto.recordedAt() : Instant.now();
         SensorReading reading = readingFactory.create(sensor, dto.type(), dto.value(), recordedAt);
+        SensorReading saved = readingRepository.save(reading);
 
-        SensorReading savedReading = readingRepository.save(reading);
-        currentReadingCacheService.saveCurrent(savedReading);
-        readingSearchRepository.save(SensorReadingDocument.from(savedReading));
+        // Cache a serializable snapshot built inside the tx (LAZY area is reachable here).
+        Area area = sensor.getArea();
+        currentReadingCacheService.saveCurrent(new CachedReading(
+                sensor.getExternalId(),
+                sensor.getName(),
+                saved.getType(),
+                area != null ? area.getId() : null,
+                area != null ? area.getName() : null,
+                saved.getValue(),
+                saved.getRecordedAt()));
 
-        return mapper.toReadingResponse(savedReading);
+        // ES is non-critical: a failure here must not roll back the reading or stall ingestion.
+        try {
+            readingSearchRepository.save(SensorReadingDocument.from(saved));
+        } catch (RuntimeException ex) {
+            log.warn("Elasticsearch indexing failed for sensor {}: {}", sensor.getExternalId(), ex.getMessage());
+        }
+
+        return mapper.toReadingResponse(saved);
     }
 
+    /** Latest value for a sensor: cache first, Postgres fallback. */
     @Transactional(readOnly = true)
     public SensorReadingResponse getCurrentReading(String sensorId) {
         findSensor(sensorId);
@@ -68,6 +86,7 @@ public class SensorReadingService {
                         .orElseThrow(() -> new NotFoundException("No readings for sensor: " + sensorId)));
     }
 
+    /** History of one sensor from Elasticsearch, filtered by time range. */
     @Transactional(readOnly = true)
     public List<SensorReadingResponse> getHistory(String sensorId, Instant from, Instant to) {
         findSensor(sensorId);
@@ -84,33 +103,26 @@ public class SensorReadingService {
                 .orElseThrow(() -> new NotFoundException("Sensor not found: " + externalId));
     }
 
+    /** Real-time per-area averages computed from the current-value cache (grouped by area id). */
     @Transactional(readOnly = true)
     public List<AreaAverageResponse> getAreaAverages() {
-        Collection<SensorReading> currentReadings = currentReadingCacheService.getAllCurrent();
-
-        return currentReadings.stream()
-                .filter(reading -> reading.getSensor().getArea() != null)
-                .collect(java.util.stream.Collectors.groupingBy(
-                        reading -> reading.getSensor().getArea()
-                ))
-                .entrySet()
-                .stream()
-                .map(entry -> new AreaAverageResponse(
-                        entry.getKey().getId(),
-                        entry.getKey().getName(),
-                        averageByType(entry.getValue(), SensorType.TEMPERATURE),
-                        averageByType(entry.getValue(), SensorType.HUMIDITY),
-                        averageByType(entry.getValue(), SensorType.PING)
-                ))
+        return currentReadingCacheService.getAllCurrent().stream()
+                .filter(reading -> reading.areaId() != null)
+                .collect(Collectors.groupingBy(CachedReading::areaId))
+                .values().stream()
+                .map(group -> new AreaAverageResponse(
+                        group.get(0).areaId(),
+                        group.get(0).areaName(),
+                        averageByType(group, SensorType.TEMPERATURE),
+                        averageByType(group, SensorType.HUMIDITY),
+                        averageByType(group, SensorType.PING)))
                 .toList();
     }
 
-    private Double averageByType(List<SensorReading> readings, SensorType type) {
+    private Double averageByType(List<CachedReading> readings, SensorType type) {
         return readings.stream()
-                .filter(reading -> reading.getType() == type)
-                .map(SensorReading::getValue)
-                .filter(Objects::nonNull)
-                .mapToDouble(Double::doubleValue)
+                .filter(reading -> reading.type() == type)
+                .mapToDouble(CachedReading::value)
                 .average()
                 .stream()
                 .boxed()
@@ -118,12 +130,12 @@ public class SensorReadingService {
                 .orElse(null);
     }
 
+    /** Multi-criteria history search over Elasticsearch by type and/or area within a time range. */
     @Transactional(readOnly = true)
     public List<SensorReadingResponse> searchHistory(SensorType type, String area, Instant from, Instant to) {
         SensorQueryBuilder.HistoryRange range = new SensorQueryBuilder().from(from).to(to).build();
 
         List<SensorReadingDocument> documents;
-
         if (type != null && area != null && !area.isBlank()) {
             documents = readingSearchRepository
                     .findBySensorTypeAndAreaNameContainingIgnoreCaseAndRecordedAtBetweenOrderByRecordedAtAsc(
@@ -136,10 +148,8 @@ public class SensorReadingService {
                     .findByAreaNameContainingIgnoreCaseAndRecordedAtBetweenOrderByRecordedAtAsc(
                             area, range.from(), range.to());
         } else {
-            documents = new java.util.ArrayList<>();
-
-            readingSearchRepository.findAll()
-                    .forEach(documents::add);
+            documents = new ArrayList<>();
+            readingSearchRepository.findAll().forEach(documents::add);
         }
 
         return documents.stream()

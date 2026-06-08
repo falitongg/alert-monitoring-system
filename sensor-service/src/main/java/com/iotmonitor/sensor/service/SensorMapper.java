@@ -8,8 +8,8 @@ import com.iotmonitor.sensor.model.AlertLimit;
 import com.iotmonitor.sensor.model.Area;
 import com.iotmonitor.sensor.model.Sensor;
 import com.iotmonitor.sensor.model.SensorReading;
-import org.springframework.stereotype.Component;
 import com.iotmonitor.sensor.search.SensorReadingDocument;
+import org.springframework.stereotype.Component;
 
 @Component
 public class SensorMapper {
@@ -53,5 +53,15 @@ public class SensorMapper {
                 document.sensorType(),
                 document.value(),
                 document.recordedAt());
+    }
+
+    /** Maps the Hazelcast snapshot (no numeric reading id) to the response DTO. */
+    public SensorReadingResponse toReadingResponse(CachedReading reading) {
+        return new SensorReadingResponse(
+                null,
+                reading.sensorExternalId(),
+                reading.type(),
+                reading.value(),
+                reading.recordedAt());
     }
 }
