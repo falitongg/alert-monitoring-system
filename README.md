@@ -63,11 +63,14 @@ client / sensor sim ──REST──► API Gateway (Basic Auth + request loggin
 - **Spring Security** — Basic Auth enforced at the Gateway (roles `ADMIN`, `USER`).
 - **Lombok**, **Jackson 3** (`tools.jackson`).
 
-> **Divergence from the analysis document.** The design specifies Hazelcast (limit/value
-> cache), Elasticsearch (history/search) and an Nginx load balancer. These are **not wired
-> into the current code**: alert limits are kept in Alert Service's PostgreSQL table
-> `alert_limit_snapshots`, and there is no ES/Nginx in the running stack yet. The
-> Notification Service `EMAIL` strategy is a **stdout stub** (no real SMTP).
+> **Divergence from the analysis document.** 
+The design specifies Hazelcast (current value cache), Elasticsearch (history/search) and an Nginx load balancer.
+Hazelcast is implemented in Sensor Service and is used for caching current sensor values and calculating area averages.
+Elasticsearch is implemented in Sensor Service and is used for storing historical sensor readings and searching by sensor type, area and time range.
+Alert limits are still kept in Alert Service's PostgreSQL table `alert_limit_snapshots`.
+Elasticsearch support is implemented in Sensor Service, but Elasticsearch is not currently included in the local Docker Compose stack.
+Nginx is not part of the running stack yet.
+The Notification Service `EMAIL` strategy is a stdout stub (no real SMTP).
 
 ---
 
@@ -85,8 +88,8 @@ client / sensor sim ──REST──► API Gateway (Basic Auth + request loggin
 | Notification delivery + audit log           | done   | `notification-service/.../service/NotificationService`          |
 | Relational DB                               | done   | PostgreSQL per service                                           |
 | Kafka messaging                             | done   | 3 topics (see above)                                            |
-| Hazelcast cache                             | TODO   | design only; limits currently in PostgreSQL                     |
-| Elasticsearch search                        | TODO   | design only                                                     |
+| Hazelcast cache                             | done   |`sensor-service/.../service/SensorReadingService` (current sensor values cache + area averages)                     |
+| Elasticsearch search                        | done   | `sensor-service/.../controller/SensorController` (sensor history indexing and multi-criteria search              |
 | Nginx load balancer / Dockerfiles           | TODO   | services currently run on host; compose provides infra only     |
 
 ### Design patterns (≥5 required)
@@ -152,6 +155,29 @@ docker exec nss-alert-db psql -U alert_user -d alert_db \
 ---
 
 ## Testing
+
+### Elasticsearch search examples
+
+```bash
+curl -u user:user \
+"http://localhost:8080/api/sensors/history/search?type=TEMPERATURE"
+
+curl -u user:user \
+"http://localhost:8080/api/sensors/history/search?area=ServerRoom"
+
+curl -u user:user \
+"http://localhost:8080/api/sensors/history/search?type=PING&area=ServerRoom"
+
+curl -u user:user \
+"http://localhost:8080/api/sensors/history/search?type=TEMPERATURE&from=2026-06-01T00:00:00Z&to=2026-06-08T00:00:00Z"
+```
+
+### Hazelcast examples
+
+```bash
+curl -u user:user \
+"http://localhost:8080/api/sensors/areas/averages"
+```
 
 ### Automated scripts (Git Bash or WSL — not PowerShell)
 - `notification-service/src/test/resources/full_system_test.sh` — full black-box harness:
