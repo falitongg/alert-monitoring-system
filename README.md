@@ -11,12 +11,16 @@ against configured limits, raises alerts on threshold breaches, and notifies the
 
 ## Architecture
 
-Microservices behind a single API Gateway. Synchronous traffic enters through the Gateway
-(REST); services communicate with each other asynchronously over Kafka (event-driven SAGA,
-no central orchestrator).
+Microservices behind an API Gateway. Synchronous traffic enters over REST; in the Docker stack
+an Nginx reverse proxy (port 80) is the public entry point and load-balances across the API
+Gateway instances, which handle Basic Auth, request logging and routing. Services communicate
+with each other asynchronously over Kafka (event-driven SAGA, no central orchestrator).
 
 ```
-client / sensor sim ──REST──► API Gateway (Basic Auth + request logging)
+client / sensor sim ──REST──► Nginx LB (:80, round-robin across gateways)
+                                   │
+                                   ▼
+                              API Gateway (Basic Auth + request logging)
                                    │ routes by path prefix
         ┌──────────────────────────┼───────────────────────────┐
         ▼                          ▼                            ▼
@@ -39,7 +43,7 @@ client / sensor sim ──REST──► API Gateway (Basic Auth + request loggin
 
 | Service              | Port | Role                                                    |
 |----------------------|------|---------------------------------------------------------|
-| API Gateway          | 8080 | single entry point, Basic Auth, request logging, routing |
+| API Gateway          | 8080 | Basic Auth, request logging, routing (entry point is Nginx :80 in Docker) |
 | Sensor Service       | 8081 | sensors/areas/limits CRUD, current value, history        |
 | Ingestion Service    | 8082 | accepts readings, validates, publishes to `sensor-data`  |
 | Alert Service        | 8083 | evaluates readings vs limits, creates alerts             |
@@ -68,8 +72,7 @@ The design specifies Hazelcast (current value cache), Elasticsearch (history/sea
 Hazelcast is implemented in Sensor Service and is used for caching current sensor values and calculating area averages.
 Elasticsearch is implemented in Sensor Service and is used for storing historical sensor readings and searching by sensor type, area and time range.
 Alert limits are still kept in Alert Service's PostgreSQL table `alert_limit_snapshots`.
-Elasticsearch support is implemented in Sensor Service, but Elasticsearch is not currently included in the local Docker Compose stack.
-Nginx is not part of the running stack yet.
+Elasticsearch and Nginx are now part of the Docker Compose stack (see [Running the full stack in Docker](#running-the-full-stack-in-docker)).
 The Notification Service `EMAIL` strategy is a stdout stub (no real SMTP).
 
 ---
@@ -90,7 +93,7 @@ The Notification Service `EMAIL` strategy is a stdout stub (no real SMTP).
 | Kafka messaging                             | done   | 3 topics (see above)                                            |
 | Hazelcast cache                             | done   |`sensor-service/.../service/SensorReadingService` (current sensor values cache + area averages)                     |
 | Elasticsearch search                        | done   | `sensor-service/.../controller/SensorController` (sensor history indexing and multi-criteria search              |
-| Nginx load balancer / Dockerfiles           | TODO   | services currently run on host; compose provides infra only     |
+| Nginx load balancer / Dockerfiles           | done   | `nginx` reverse proxy + Dockerfile per service; full stack via Docker Compose (see [Running the full stack in Docker](#running-the-full-stack-in-docker)) |
 
 ### Design patterns (≥5 required)
 
@@ -109,6 +112,8 @@ The Notification Service `EMAIL` strategy is a stdout stub (no real SMTP).
 
 ### Prerequisites
 - Docker Desktop (running), JDK 17, Maven (or the IDE's bundled Maven).
+
+> For a containerized full-stack deployment, see [Running the full stack in Docker](#running-the-full-stack-in-docker).
 
 ### 1. Start infrastructure (Kafka + databases)
 ```bash
@@ -188,7 +193,7 @@ curl -u user:user \
 
 ```bash
 chmod +x full_system_test.sh
-./full_system_test.sh          # override with GW=... KAFKA_CTR=... if needed
+./full_system_test.sh # override with GW=... KAFKA_CTR=... if needed
 ```
 
 ### Manual happy path (curl through the Gateway)
@@ -228,9 +233,77 @@ echo '{"alertId":1,"sensorId":"A3","type":"TEMPERATURE","value":99,"threshold":3
 
 ---
 
+## Running the full stack in Docker
+
+### Prerequisites
+- Docker Desktop (running). Building happens inside containers; JDK/Maven are not required on the host.
+
+### 1. Build and start all services
+```bash
+docker compose up -d --scale api-gateway=2
+```
+
+**Why scale `api-gateway` to 2?**
+The API Gateway is a stateless request router. Scaling it to 2 instances provides load distribution
+and redundancy. Nginx (running on host port **80**) acts as the entry point and load-balances
+across both gateway instances (internal port 8080) using a simple round-robin upstream.
+
+**Note:** In `docker-compose.yml`, `api-gateway` has **no explicit host port mapping** — it is
+only reachable via the Nginx reverse proxy on `localhost:80`. Direct calls to port `8080` will
+fail.
+
+### 2. Container status and ports
+
+| Container               | Port     | Role                                                 |
+|-------------------------|----------|------------------------------------------------------|
+| **nss-nginx**           | **80**   | **Reverse proxy / load balancer (entry point)**      |
+| nss-api-gateway (×2)    | *8080*   | Routes to ingestion/sensor/alert (internal, behind nginx) |
+| nss-ingestion-service   | 8082     | Accepts sensor readings, publishes to Kafka          |
+| nss-sensor-service      | 8081     | Sensor/area/limit CRUD, history search, caching      |
+| nss-alert-service       | 8083     | Alert evaluation, persistence                        |
+| nss-notification-service| 8084     | Alert consumption, notification delivery, audit log  |
+| nss-kafka               | 9092     | Async messaging (internal, port 19092 for host)      |
+| nss-elasticsearch       | 9200     | Historical sensor data indexing and search           |
+| nss-hazelcast           | 5701     | Distributed cache for current sensor values          |
+| nss-sensor-db           | 5433     | PostgreSQL (sensor data)                             |
+| nss-alert-db            | 5434     | PostgreSQL (alerts)                                  |
+| nss-notification-db     | 5435     | PostgreSQL (notifications)                           |
+
+### 3. Verify the stack
+
+#### Nginx routing (entry point on port 80)
+```bash
+curl -u user:user http://localhost/api/sensors
+```
+
+#### Elasticsearch (health + indices)
+```bash
+curl http://localhost:9200/_cluster/health
+curl "http://localhost:9200/_cat/indices?v"
+```
+
+#### Hazelcast (health check)
+```bash
+curl http://localhost:5701/hazelcast/health
+```
+
+#### Full test suite
+```bash
+chmod +x test.sh
+./test.sh
+```
+
+### 4. Teardown
+```bash
+docker compose down # stop and remove containers
+docker compose down -v # also delete data volumes
+```
+
+---
+
 ## Build
 ```bash
-mvn clean install      # whole reactor
+mvn clean install # whole reactor
 ```
 Modules: `common`, `api-gateway`, `ingestion-service`, `sensor-service`, `alert-service`,
 `notification-service`.
