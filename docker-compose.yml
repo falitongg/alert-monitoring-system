@@ -22,17 +22,44 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    networks:
+      - monitor-network
 
-  ingestion-service:
-    build: ./ingestion-service
-    container_name: nss-ingestion-service
+  elasticsearch:
+    image: elasticsearch:8.12.0
+    container_name: nss-elasticsearch
     ports:
-      - "8082:8082"
+      - "9200:9200"
     environment:
-      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-    depends_on:
-      kafka:
-        condition: service_healthy
+      discovery.type: single-node
+      xpack.security.enabled: false
+      xpack.security.http.ssl.enabled: false
+      xpack.security.transport.ssl.enabled: false
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    volumes:
+      - "es-data:/usr/share/elasticsearch/data"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:9200/_cluster/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - monitor-network
+  
+  hazelcast:
+    image: hazelcast/hazelcast:5.3
+    container_name: nss-hazelcast
+    ports:
+      - "5701:5701"
+    environment:
+      HZ_CLUSTERNAME: server-room-cluster
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:5701/hazelcast/health/ready || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - monitor-network
 
   sensor-db:
     image: postgres:16
@@ -50,6 +77,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    networks: 
+      - monitor-network
 
   alert-db:
     image: postgres:16
@@ -67,6 +96,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    networks: 
+      - monitor-network
 
   notification-db:
     image: postgres:16
@@ -84,7 +115,121 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    networks: 
+      - monitor-network
+  
+  ingestion-service:
+    build:
+      context: .
+      dockerfile: ingestion-service/Dockerfile
+    container_name: nss-ingestion-service
+    ports:
+      - "8082:8082"
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    depends_on:
+      kafka:
+        condition: service_healthy
+    networks: 
+      - monitor-network
+  
+  sensor-service:
+    build:
+      context: .
+      dockerfile: sensor-service/Dockerfile
+    container_name: nss-sensor-service
+    ports:
+      - "8081:8081"
+    environment:
+      SENSOR_DB_URL: jdbc:postgresql://sensor-db:5432/sensor_db
+      SENSOR_DB_USERNAME: sensor_user
+      SENSOR_DB_PASSWORD: sensor_password
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    depends_on:
+      sensor-db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks: 
+      - monitor-network
+    
+  alert-service:
+    build:
+      context: .
+      dockerfile: alert-service/Dockerfile
+    container_name: nss-alert-service
+    ports:
+      - "8083:8083"
+    environment:
+      ALERT_DB_URL: jdbc:postgresql://alert-db:5432/alert_db
+      ALERT_DB_USERNAME: alert_user
+      ALERT_DB_PASSWORD: alert_password
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    depends_on:
+      alert-db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks: 
+      - monitor-network
+  
+  notification-service:
+    build:
+      context: .
+      dockerfile: notification-service/Dockerfile
+    container_name: nss-notification-service
+    ports:
+      - "8084:8084"
+    environment:
+      NOTIFICATION_DB_URL: jdbc:postgresql://notification-db:5432/notification_db
+      NOTIFICATION_DB_USERNAME: notification_user
+      NOTIFICATION_DB_PASSWORD: notification_password
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    depends_on:
+      notification-db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks: 
+      - monitor-network
+  
+  api-gateway:
+    build:
+      context: .
+      dockerfile: api-gateway/Dockerfile
+    environment:
+      SERVICES_INGESTION: http://ingestion-service:8082
+      SERVICES_SENSOR: http://sensor-service:8081
+      SERVICES_ALERT: http://alert-service:8083
+    depends_on:
+      ingestion-service:
+        condition: service_started
+      sensor-service:
+        condition: service_started
+      alert-service:
+        condition: service_started
+    networks: 
+      - monitor-network
+  
+  nginx:
+    image: nginx:alpine
+    container_name: nss-nginx
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      api-gateway:
+        condition: service_started
+    networks:
+      - monitor-network
+
 volumes:
   sensor-db-data:
   alert-db-data:
   notification-db-data:
+  es-data:
+
+networks:
+  monitor-network:
+    driver: bridge
