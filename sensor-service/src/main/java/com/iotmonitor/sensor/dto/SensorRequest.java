@@ -11,4 +11,5 @@ public record SensorRequest(
         Long areaId,
         Long alertLimitId,
         Boolean active) {
+
 }

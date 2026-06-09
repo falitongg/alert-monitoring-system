@@ -20,6 +20,8 @@ spring:
     consumer:
       group-id: sensor-service
       auto-offset-reset: earliest
+  elasticsearch:
+    uris: ${ELASTICSEARCH_URI:http://localhost:9200}
 
 app:
   kafka:
