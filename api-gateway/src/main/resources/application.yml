@@ -1,0 +1,27 @@
+server:
+  port: 8080
+
+# Default profile = local run. Docker hostnames live in application-docker.yml (profile: docker).
+services:
+  ingestion: http://localhost:8082
+  sensor: http://localhost:8081
+  alert: http://localhost:8083
+
+# Basic Auth users (NFR-04). Passwords are {bcrypt} hashes — no plaintext in source.
+# Demo credentials: admin/admin, user/user. Replace via env vars in production.
+gateway:
+  auth:
+    users:
+      - username: admin
+        password: '{bcrypt}$2b$10$sF7344McmkyqZGC99WFz6u1TCs4KSylOsspkd9wKuvBzL2hMdjfCC'
+        role: ADMIN
+      - username: user
+        password: '{bcrypt}$2b$10$hKSU7BBAIrLZ6Z9P.cUhLeeH2pl5./hVL8fsfTnM.r8zigw5K9vhO'
+        role: USER
+
+  client:
+    connect-timeout: 2000
+    read-timeout: 5000
+logging:
+  level:
+    com.iotmonitor.gateway: DEBUG

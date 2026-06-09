@@ -1,197 +1,240 @@
-# Monitorování serverovny
- - 3 typy senzorů — teplota, vlhkost, ping
+# NSS — Server Room Monitoring System
 
- - bash skript každou sekundu posílá náhodná data
-pokud hodnota překročí limit → vytvoří se alert, zaloguje se, odešle email
+Microservice system that monitors simulated physical conditions in a server room (temperature,
+humidity, server reachability/ping). It ingests sensor readings over REST, evaluates them
+against configured limits, raises alerts on threshold breaches, and notifies the admin.
 
- - admin přes Postman: přidat/odebrat senzor, konfigurovat pojmenované/sdílené limity alertů
- - user přes Postman: zobrazit aktivní alerty a data senzorů
+**Course:** *Návrh softwarových systémů (NSS)*, ČVUT. <br>
+**Team:** Krisztina Lengyel, Aisulu Akhmetova, Anton Sokolov, Kirill Cheboratorov.
 
- - Architektura:
-request → Nginx (:80, round-robin) → API Gateway (2 instance, Basic Auth) → Mikroslužby (událostmi řízená komunikace pomocí Kafka)
+---
 
- - 4 mikrosluzby
+## Architecture
 
-## Normal data flow:
-```text
-1. Bash skript
-   └─► POST /api/ingest/data {"sensorId":"A3", "type":"temp", "value": 22.5}
+Microservices behind a single API Gateway. Synchronous traffic enters through the Gateway
+(REST); services communicate with each other asynchronously over Kafka (event-driven SAGA,
+no central orchestrator).
 
-2. API Gateway (:8080)
-   └─► vidí /api/ingest/** → přeposílá do Ingestion Service
-
-3. Ingestion Service (:8082)
-   ├─ ValidatedSensorReadingDecorator ověří, že value není null a typ je platný
-   └─► SensorProducer pošle SensorReadingInterface do Kafka topiku [sensor-data]
-
-4. Alert Service (:8083)
-   ├─ SensorConsumer čte z Kafka [sensor-data]
-   ├─ AlertService si bleskově vytáhne limit z lokální Hazelcast mapy
-   ├─ AlertService porovná 22.5 < limit 75.0 → vše v pořádku
-   └─ nic se nestane ✅
-
-5. Sensor Service (:8081)
-   ├─ SensorReadingConsumer čte z Kafka [sensor-data]
-   ├─► Hazelcast Map: sensorId="A3" → 22.5°C  (cachování aktuální hodnoty)
-   └─► Elasticsearch: ukládá pro historii
 ```
-## Alert data flow
-```text
-3. Ingestion Service
-   └─► Kafka [sensor-data]: {"sensorId":"A3", "value": 81.0}
-
-4. Alert Service
-   ├─ SensorConsumer přečte zprávu
-   ├─ AlertService načte limit z Hazelcast mapy (synchronizováno přes Kafka [limits])
-   ├─ AlertService: 81.0 > limit 75.0 → ALERT!
-   ├─ uloží Alert do PostgreSQL
-   ├─ SensorEventPublisher upozorní posluchače (Observer)
-   └─► AlertProducer pošle Alert do Kafka topiku [alerts]
-
-5. Notification Service (:8084)
-   ├─ AlertConsumer čte z Kafka [alerts] a předá lokální Alert DTO do NotificationService
-   ├─ NotificationService zavolá NotificationStrategy.notify(Alert)
-   ├─ EmailNotificationStrategy se pokusí odeslat e-mail a vrátí boolean výsledek
-   └─► NotificationService uloží NotificationLog se statusem SENT/FAILED do PostgreSQL
+client / sensor sim ──REST──► API Gateway (Basic Auth + request logging)
+                                   │ routes by path prefix
+        ┌──────────────────────────┼───────────────────────────┐
+        ▼                          ▼                            ▼
+  Ingestion Service          Sensor Service               Alert Service
+  POST /api/ingest/data      /api/sensors, /api/areas,    /api/alerts
+        │                    /api/limits                        ▲
+        │ produce                  │ produce limit-changes      │ consume sensor-data
+        └──► Kafka [sensor-data] ◄─┘                            │ consume limit-changes
+                   │                                            │ produce alerts
+                   └────────────────────────────────────────────┘
+                                                                 │
+                                                          Kafka [alerts]
+                                                                 ▼
+                                                       Notification Service
+                                                       (consumes alerts,
+                                                        delivers + audit log)
 ```
-Dotazy na aktualni a historicka data:
-```text
-Browser → GET /api/sensors/A3/current → API Gateway → Sensor Service
-        → Hazelcast Map → vrátí 22.5°C  (okamžitě, bez přístupu do DB)
 
-Browser → GET /api/sensors/A3/history?from=...
-        → API Gateway → Sensor Service
-        → SensorQueryBuilder sestaví ES dotaz
-        → Elasticsearch → vrátí historii naměřených hodnot
+### Service ports
+
+| Service              | Port | Role                                                    |
+|----------------------|------|---------------------------------------------------------|
+| API Gateway          | 8080 | single entry point, Basic Auth, request logging, routing |
+| Sensor Service       | 8081 | sensors/areas/limits CRUD, current value, history        |
+| Ingestion Service    | 8082 | accepts readings, validates, publishes to `sensor-data`  |
+| Alert Service        | 8083 | evaluates readings vs limits, creates alerts             |
+| Notification Service | 8084 | consumes alerts, delivers notification, writes audit log |
+
+### Kafka topics
+
+| Topic           | Producer          | Consumer(s)                     | Payload            |
+|-----------------|-------------------|---------------------------------|--------------------|
+| `sensor-data`   | Ingestion         | Alert Service, Sensor Service   | SensorReading      |
+| `limit-changes` | Sensor Service    | Alert Service                   | LimitChangedEvent  |
+| `alerts`        | Alert Service     | Notification Service            | AlertCreatedEvent  |
+
+---
+
+## Tech stack
+
+- **Java 17**, **Spring Boot 4.0.6** (Spring Framework 7), Maven multi-module reactor.
+- **PostgreSQL 16** — one database per stateful service (sensor / alert / notification).
+- **Apache Kafka 4.x** — asynchronous inter-service messaging.
+- **Spring Security** — Basic Auth enforced at the Gateway (roles `ADMIN`, `USER`).
+- **Lombok**, **Jackson 3** (`tools.jackson`).
+
+> **Divergence from the analysis document.** 
+The design specifies Hazelcast (current value cache), Elasticsearch (history/search) and an Nginx load balancer.
+Hazelcast is implemented in Sensor Service and is used for caching current sensor values and calculating area averages.
+Elasticsearch is implemented in Sensor Service and is used for storing historical sensor readings and searching by sensor type, area and time range.
+Alert limits are still kept in Alert Service's PostgreSQL table `alert_limit_snapshots`.
+Elasticsearch support is implemented in Sensor Service, but Elasticsearch is not currently included in the local Docker Compose stack.
+Nginx is not part of the running stack yet.
+The Notification Service `EMAIL` strategy is a stdout stub (no real SMTP).
+
+---
+
+## Implemented status (what is done & where)
+
+| Capability                                  | Status | Location                                                        |
+|---------------------------------------------|--------|-----------------------------------------------------------------|
+| API Gateway routing + Basic Auth            | done   | `api-gateway` (`RouteResolver`, `SecurityConfig`)               |
+| Request logging interceptor                 | done   | `api-gateway/.../interceptor/RequestLoggingInterceptor.java`    |
+| Reading ingestion + validation              | done   | `ingestion-service` (`IngestionController`, `ValidatedSensorReadingDecorator`) |
+| Sensor / Area / Limit CRUD                  | done   | `sensor-service/.../controller/*`                               |
+| Limit propagation to Alert Service          | done   | `sensor-service/.../kafka/LimitProducer` → `alert-service/.../kafka/LimitConsumer` |
+| Alert evaluation + persistence              | done   | `alert-service/.../service/AlertService`                        |
+| Alert fan-out (Observer)                    | done   | `alert-service/.../observer/*`                                  |
+| Notification delivery + audit log           | done   | `notification-service/.../service/NotificationService`          |
+| Relational DB                               | done   | PostgreSQL per service                                           |
+| Kafka messaging                             | done   | 3 topics (see above)                                            |
+| Hazelcast cache                             | done   |`sensor-service/.../service/SensorReadingService` (current sensor values cache + area averages)                     |
+| Elasticsearch search                        | done   | `sensor-service/.../controller/SensorController` (sensor history indexing and multi-criteria search              |
+| Nginx load balancer / Dockerfiles           | TODO   | services currently run on host; compose provides infra only     |
+
+### Design patterns (≥5 required)
+
+| Pattern        | Where                                                                 |
+|----------------|-----------------------------------------------------------------------|
+| Decorator      | `ingestion-service` `ValidatedSensorReadingDecorator`                 |
+| Factory Method | `sensor-service` `SensorReadingFactory`                               |
+| Builder        | `sensor-service` `SensorQueryBuilder`                                 |
+| Observer       | `alert-service` `SensorEventPublisher` + `AlertObserver` impls        |
+| Strategy       | `notification-service` `NotificationStrategy` (`Email`/`Log`)         |
+| Repository/DTO | all stateful services (Spring Data repositories + response records)   |
+
+---
+
+## Local setup
+
+### Prerequisites
+- Docker Desktop (running), JDK 17, Maven (or the IDE's bundled Maven).
+
+### 1. Start infrastructure (Kafka + databases)
+```bash
+docker compose up -d kafka sensor-db alert-db notification-db
 ```
-## Project structure
-```text
-nss-project/
-├── docker-compose.yml          ← spouští všechny mikroslužby, Kafka, PostgreSQL, 
-│                                  Elasticsearch a Hazelcast najednou
-├── simulator.sh                ← bash skript, každou sekundu posílá náhodná data
-│                                  senzorů přes POST na API Gateway
-│
-├── api-gateway/
-│   ├── pom.xml                 ← Maven závislosti pro Spring Cloud Gateway
-│   └── src/main/
-│       ├── java/com/iotmonitor/gateway/
-│       │   ├── GatewayApplication.java
-│       │   │                   ← spouští API Gateway (main metoda)
-│       │   └── interceptor/
-│       │       └── RequestLoggingInterceptor.java
-│       │                       ← zachytí každý příchozí HTTP požadavek
-│       │                          a zaloguje ho (metoda, URL, čas)
-│       └── resources/
-│           └── application.yml ← definuje routovací pravidla (která URL
-│                                  jde na kterou mikroslužbu) + Basic Auth
-│
-├── ingestion-service/
-│   ├── pom.xml                 ← Maven závislosti (Kafka, Spring Web)
-│   └── src/main/java/com/iotmonitor/ingestion/
-│       ├── IngestionApplication.java
-│       │                       ← spouští Ingestion Service (main metoda)
-│       ├── controller/
-│       │   └── IngestionController.java
-│       │                       ← přijímá POST /api/ingest/data s měřením
-│       │                          ze senzoru (JSON body)
-│       ├── model/
-│       │   ├── SensorReadingInterface.java 
-│       │   │                   ← interface pro data senzoru
-│       │   └── SensorReading.java
-│       │                       ← implementace datové třídy
-│       ├── validation/
-│       │   └── ValidatedSensorReadingDecorator.java
-│       │                       ← obalí SensorReadingInterface a zkontroluje, že
-│       │                          value není null a typ je platný (Decorator)
-│       └── kafka/
-│           └── SensorProducer.java
-│                               ← pošle data přes KafkaTemplate do Kafka
-│                                  topiku [sensor-data]
-│
-├── sensor-service/
-│   ├── pom.xml                 ← Maven závislosti (PostgreSQL, Hazelcast, 
-│   │                              Elasticsearch, Spring Web)
-│   └── src/main/java/com/iotmonitor/sensor/
-│       ├── SensorApplication.java
-│       │                       ← spouští Sensor Service (main metoda)
-│       ├── controller/
-│       │   └── SensorController.java
-│       │                       ← REST endpointy: CRUD operace a data
-│       ├── model/
-│       │   ├── Sensor.java     ← datová třída: id, name, typ + vazba na Area a AlertLimit
-│       │   ├── Area.java       ← datová třída: místnost/zóna serverovny
-│       │   ├── AlertLimit.java ← datová třída: pojmenovaný limit (např. 75.0°C)
-│       │   ├── SensorReading.java ← abstraktní třída pro naměřená data
-│       │   └── TemperatureReading.java, HumidityReading.java, PingReading.java 
-│       │                       ← konkrétní typy implementující měření
-│       ├── service/
-│       │   └── SensorService.java
-│       │                       ← business logika: CRUD senzorů, zápis do DB, cache v Hazelcastu
-│       ├── factory/
-│       │   └── SensorReadingFactory.java
-│       │                       ← vytváří objekty SensorReading (pattern FactoryMethod)
-│       ├── search/
-│       │   └── SensorQueryBuilder.java
-│       │                       ← sestavuje Elasticsearch dotazy (pattern Builder)
-│       ├── kafka/
-│       │   ├── SensorReadingConsumer.java
-│       │   │                   ← čte zprávy z Kafka topiku [sensor-data]
-│       │   └── LimitProducer.java
-│       │                       ← odesílá změny v limitech do Kafka topiku [limits]
-│       └── repository/
-│           ├── SensorRepository.java
-│           │                   ← CRUD operace nad PostgreSQL
-│           └── SensorSearchRepository.java
-│                               ← dotazy do Elasticsearch (historická data)
-│
-├── alert-service/
-│   ├── pom.xml                 ← Maven závislosti (Kafka, PostgreSQL, Hazelcast)
-│   └── src/main/java/com/iotmonitor/alert/
-│       ├── AlertApplication.java
-│       │                       ← spouští Alert Service (main metoda)
-│       ├── model/
-│       │   ├── Alert.java      ← datová třída: obsahuje enum StatusType (ACTIVE, RESOLVED)
-│       │   └── SensorReading.java
-│       │                       ← lokální DTO s ořezanými atributy (sensorId, value)
-│       ├── service/
-│       │   └── AlertService.java
-│       │                       ← načítá limity z distribuované mapy (Hazelcast),
-│       │                          porovná hodnoty a vytvoří Alert v PostgreSQL
-│       ├── event/
-│       │   └── SensorEventPublisher.java
-│       │                       ← upozorní posluchače přes pattern Observer
-│       └── kafka/
-│           ├── SensorConsumer.java
-│           │                   ← čte měření z Kafka topiku [sensor-data]
-│           ├── LimitConsumer.java
-│           │                   ← čte změny limitů z Kafka topiku [limits]
-│           │                      a ihned je ukládá do Hazelcast clusteru
-│           └── AlertProducer.java
-│                               ← pošle vzniklý Alert do Kafka topiku [alerts]
-│
-└── notification-service/
-    ├── pom.xml                 ← Maven závislosti (Kafka, PostgreSQL, mail)
-    └── src/main/java/com/iotmonitor/notification/
-        ├── NotificationApplication.java
-        │                       ← spouští Notification Service (main metoda)
-        ├── model/
-        │   ├── NotificationLog.java
-        │   │                   ← datová třída (entity): záznam o odeslané notifikaci
-        │   ├── NotificationStatus.java
-        │   │                   ← enum: stav odeslání (SENT, FAILED)
-        │   └── Alert.java      ← lokální DTO nesoucí data o alertu
-        ├── service/
-        │   └── NotificationService.java
-        │                       ← business logika: řídí odeslání a zápis do logu
-        ├── strategy/
-        │   ├── NotificationStrategy.java
-        │   │                   ← interface: metoda notify(Alert) vracející boolean
-        │   ├── EmailNotificationStrategy.java
-        │   │                   ← pokusí se odeslat e-mail a vrátí výsledek
-        │   └── LogNotificationStrategy.java
-        │                       ← zaloguje alert do konzole a vrátí výsledek
-        └── kafka/
-            └── AlertConsumer.java
-                                ← čte DTO z topiku [alerts] a předá do NotificationService
+This starts: `nss-kafka` (host port **19092**, in-network **9092**), `nss-sensor-db` (5433),
+`nss-alert-db` (5434), `nss-notification-db` (5435).
+
+### 2. Run the five services on the host (IDE or Maven)
+Each service is a normal Spring Boot app. Start: api-gateway, sensor-service,
+ingestion-service, alert-service, notification-service.
+
+> ### ⚠️ Critical local-run notes
+> 1. **Kafka address.** Host-run services must talk to the broker's *external* listener.
+>    Set on **every** service:
+>    ```
+>    KAFKA_BOOTSTRAP_SERVERS=localhost:19092
+>    ```
+>    (In IntelliJ: *Edit Configurations → Environment variables*.) Without it the default
+>    `localhost:9092` resolves to the in-network advertised host `kafka:9092`, which is
+>    unreachable from the host — the consumer silently never connects.
+> 2. **`@EnableKafka`.** Every service that consumes (`sensor-service`, `alert-service`,
+>    `notification-service`) must have `@EnableKafka` on its `*Application` class, otherwise
+>    `@KafkaListener` beans are not registered and no Kafka lines appear in the startup log.
+> 3. **Notification delivery is stdout.** The `EMAIL` strategy prints to the console, it does
+>    not send mail. The persistent audit is the `notification_logs` table.
+
+### Credentials (Basic Auth at the Gateway)
+- `admin` / `admin` — role `ADMIN` (full access)
+- `user`  / `user`  — role `USER` (read sensors/alerts, ingest data; no writes)
+
+RBAC: `POST/PUT/PATCH/DELETE` on `/api/sensors`, `/api/areas`, `/api/limits`, `/api/alerts`
+require `ADMIN`; `GET /api/sensors/**` and `/api/alerts/**` allow `ADMIN`+`USER`;
+`/api/ingest/**` requires any authenticated user.
+
+### Database access
+```bash
+docker exec nss-notification-db psql -U notification_user -d notification_db \
+  -c "SELECT id, alert_id, recipient, channel, status, timestamp FROM notification_logs ORDER BY id DESC;"
+docker exec nss-alert-db psql -U alert_user -d alert_db \
+  -c "SELECT * FROM alerts; SELECT * FROM alert_limit_snapshots;"
 ```
+
+---
+
+## Testing
+
+### Elasticsearch search examples
+
+```bash
+curl -u user:user \
+"http://localhost:8080/api/sensors/history/search?type=TEMPERATURE"
+
+curl -u user:user \
+"http://localhost:8080/api/sensors/history/search?area=ServerRoom"
+
+curl -u user:user \
+"http://localhost:8080/api/sensors/history/search?type=PING&area=ServerRoom"
+
+curl -u user:user \
+"http://localhost:8080/api/sensors/history/search?type=TEMPERATURE&from=2026-06-01T00:00:00Z&to=2026-06-08T00:00:00Z"
+```
+
+### Hazelcast examples
+
+```bash
+curl -u user:user \
+"http://localhost:8080/api/sensors/areas/averages"
+```
+
+### Automated scripts (Git Bash or WSL — not PowerShell)
+- `notification-service/src/test/resources/full_system_test.sh` — full black-box harness:
+  auth/RBAC, REST CRUD, ingestion validation, end-to-end SAGA, direct Kafka I/O, read-side,
+  negative cases, with PASS/FAIL counters.
+- `notification-service/src/test/resources/test.sh` — narrow smoke test for the
+  ingestion → Kafka → sensor-service pipeline.
+
+```bash
+chmod +x full_system_test.sh
+./full_system_test.sh          # override with GW=... KAFKA_CTR=... if needed
+```
+
+### Manual happy path (curl through the Gateway)
+```bash
+# 1. create a TEMPERATURE limit (threshold 30)
+curl -s -u admin:admin -H 'Content-Type: application/json' \
+  -d '{"name":"temp","type":"TEMPERATURE","threshold":30}' http://localhost:8080/api/limits
+# 2. create an active sensor
+curl -s -u admin:admin -H 'Content-Type: application/json' \
+  -d '{"externalId":"A3","name":"Rack A","type":"TEMPERATURE","active":true}' http://localhost:8080/api/sensors
+# 3. attach the limit to the sensor (publishes limit-changes -> alert snapshot)
+curl -s -u admin:admin -X PATCH http://localhost:8080/api/sensors/A3/alert-limit/1
+# 4. ingest a reading ABOVE the limit -> alert + notification
+curl -s -u admin:admin -H 'Content-Type: application/json' \
+  -d '{"sensorId":"A3","type":"TEMPERATURE","value":80}' http://localhost:8080/api/ingest/data
+# 5. verify
+curl -s -u admin:admin http://localhost:8080/api/alerts/active
+```
+Then confirm the line `[EMAIL -> ...] ... A3 ... 80.0 > 30.0` in the **notification-service
+console** and the matching `SENT` row in `notification_logs`.
+
+### Direct Kafka checks (inside the broker container, port 9092)
+```bash
+# observe a topic
+docker exec nss-kafka /opt/kafka/bin/kafka-console-consumer.sh \
+  --bootstrap-server localhost:9092 --topic alerts --from-beginning --timeout-ms 5000
+# isolate the Notification Service (produce an alert directly)
+echo '{"alertId":1,"sensorId":"A3","type":"TEMPERATURE","value":99,"threshold":30,"createdAt":"2026-06-02T19:00:00Z"}' \
+  | docker exec -i nss-kafka /opt/kafka/bin/kafka-console-producer.sh \
+    --bootstrap-server localhost:9092 --topic alerts
+```
+
+### Troubleshooting checklist
+- No `[EMAIL -> ...]` in notification console → check startup log for `partitions assigned`;
+  if missing, `@EnableKafka` is absent or `KAFKA_BOOTSTRAP_SERVERS` is not `localhost:19092`.
+- PowerShell errors on multi-line commands → use Git Bash/WSL, or put the command on one line.
+
+---
+
+## Build
+```bash
+mvn clean install      # whole reactor
+```
+Modules: `common`, `api-gateway`, `ingestion-service`, `sensor-service`, `alert-service`,
+`notification-service`.
+
+## Versioning
+Source is versioned in GitLab; commits follow Conventional Commits
+(`feat(scope): ...`, `fix(...)`, `test(...)`, `chore(...)`).
