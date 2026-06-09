@@ -17,7 +17,7 @@ set -u
 # ---- windows fix for git bash -----------------------------------------------
 export MSYS_NO_PATHCONV=1
 # ---- config (override via env) ----------------------------------------------
-GW="${GW:-http://localhost:8080}"
+GW="${GW:-http://localhost}"
 ES="${ES:-http://localhost:9200}"
 ADMIN="${ADMIN:-admin:admin}"
 USER="${USER_CRED:-user:user}"
