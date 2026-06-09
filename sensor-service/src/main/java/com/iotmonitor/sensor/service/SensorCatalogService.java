@@ -151,4 +151,15 @@ public class SensorCatalogService {
             throw new InvalidReadingException("Alert limit type does not match sensor type");
         }
     }
+
+    @Transactional(readOnly = true)
+    public List<SensorResponse> searchSensors(String name, String area) {
+        return sensorRepository.search(blankToNull(name), blankToNull(area)).stream()
+                .map(mapper::toSensorResponse)
+                .toList();
+    }
+
+    private String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value;
+    }
 }

@@ -4,8 +4,8 @@ server:
 # Default profile = local run. Docker hostnames live in application-docker.yml (profile: docker).
 services:
   ingestion: http://localhost:8082
-  sensor:    http://localhost:8081
-  alert:     http://localhost:8083
+  sensor: http://localhost:8081
+  alert: http://localhost:8083
 
 # Basic Auth users (NFR-04). Passwords are {bcrypt} hashes — no plaintext in source.
 # Demo credentials: admin/admin, user/user. Replace via env vars in production.
